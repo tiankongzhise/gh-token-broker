@@ -98,6 +98,15 @@ Agent 审批模式只呈现一套统一问题：
 
 如果系统不能保证某项限制不被绕过，对应能力必须显示不可用或被拒绝，而不能用更宽权限代替。比如只授权删除 `agent/*` 短期分支时，系统不能同时给 agent 一个可删除任意普通分支的通用写凭据。
 
+### 4.5 分支规则、动态约束与 merge 验证
+
+- 分支写入/删除第一版采用可预测规则：默认拒绝；黑名单优先；白名单只在不命中黑名单时放行。支持精确名称、前缀和 glob pattern；复杂 ordered ACL 只放入高级模式后续评估。
+- force push 不是普通写分支的隐含能力，默认固定禁止。
+- 授权决定变化必须联动约束：改为拒绝时约束禁用；扩大授权时旧确认失效并必须重新确认；规则冲突时展示有效分支预览。
+- PR 数量上限是可配置约束，不是固定为 3；过高数量需要额外确认。
+- merge PR 不能相信 agent 自述。执行时必须重新读取 GitHub 当前 required checks/check runs、review decision、protection/ruleset 和 mergeable state；不满足即失败关闭。
+- 本地 git 项目创建 GitHub 仓库并保护 main 是常见场景：用户可见约束应明确 main 禁止直接 push、只能通过 PR、required checks/review 满足。既有仓库 protection 修改是更高风险能力，必须单独确认。
+
 ### 4.5 高级模式边界
 
 人工/高级模式可以展示内部实现映射、operation id、token permission mapping、ruleset/protection 依赖和机器审计详情；Agent 审批模式不得出现这些实现术语。
@@ -116,7 +125,7 @@ Agent 审批模式只呈现一套统一问题：
 
 1. Approvals 默认页采用“左侧申请列表 + 右侧详情”的双栏桌面布局。
 2. 批量高风险申请使用顶部危险 banner + 风险排序。
-3. capability matrix 的行粒度是否合适：读取、写分支、删分支、PR、merge、issues 是否足以覆盖第一版心智。
+3. capability matrix 的行粒度是否合适：读取、写分支、force push、删分支、PR、merge、issues 是否足以覆盖第一版心智。
 4. 受限仓库管理能力的用户语言是否足够清楚，尤其是“创建仓库 + 只允许安全模板保护 main”的链式范围。
 5. 人工模式将 Token / Grants 合并为一个导航项。
 6. Dashboard 指标卡是否足够精简，是否需要增加“最近拒绝/最近 reauth”。
