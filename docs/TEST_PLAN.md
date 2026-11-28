@@ -345,4 +345,5 @@
 - no-bypass：授予受限 branch deletion capability 时，agent 不得同时持有可删除任意普通分支的 token/credential。
 - unknown capability、unknown resource selector、不可验证 constraint、不可验证 ruleset/protection 状态均 fail closed。
 - enforcement substrate 选择错误、部分失败和补偿路径写入审计，且用户层 intent 能与内部 enforcement detail 关联。
+- agent 自动 merge：CI 绿才允许；无 CI、CI 非绿或查询失败必须拒绝；不得把 review 质量或 CI 覆盖充分性当作 broker 保证。
 - 使用私有仓库矩阵验证 token/ruleset/broker operation 的实际效果，公开仓库不能作为权限拒绝证据。
