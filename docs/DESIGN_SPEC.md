@@ -104,7 +104,7 @@ Agent 审批模式只呈现一套统一问题：
 - force push 不是普通写分支的隐含能力，默认固定禁止。
 - 授权决定变化必须联动约束：改为拒绝时约束禁用；扩大授权时旧确认失效并必须重新确认；规则冲突时展示有效分支预览。
 - PR 数量上限是可配置约束，不是固定为 3；过高数量需要额外确认。
-- merge PR 不能相信 agent 自述。执行时必须重新读取 GitHub 当前 required checks/check runs、review decision、protection/ruleset 和 mergeable state；不满足即失败关闭。
+- merge PR 不能相信 agent 自述。broker 只做一道明确门禁：执行时重新验证 CI 为绿；没有 CI、CI 非绿或查询失败即拒绝 agent 自动 merge。review 质量、CI 覆盖是否充分不由 broker 保证。
 - 本地 git 项目创建 GitHub 仓库并保护 main 是常见场景：用户可见约束应明确 main 禁止直接 push、只能通过 PR、required checks/review 满足。既有仓库 protection 修改是更高风险能力，必须单独确认。
 
 ### 4.5 高级模式边界
