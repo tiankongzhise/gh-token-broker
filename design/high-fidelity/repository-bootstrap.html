@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>仓库创建与 main 保护 — GH Token Broker</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
 </head>
 <body>
 <div class="app">
@@ -25,8 +26,8 @@
       </div>
 
 <div class="banner danger">该流程是高风险链式能力：创建仓库、初始推送、保护 main 必须分步授权和审计。任一步失败都不能静默留下过宽权限。</div>
-<div class="grid cols2" style="margin-top:16px"><div class="card emph"><h2>申请场景</h2><table class="table"><tr><td>来源</td><td>本地 git 项目</td></tr><tr><td>目标 owner</td><td>octo（示例账户/组织）</td></tr><tr><td>仓库名</td><td><span class="code inline">agent-exp-new-project</span></td></tr><tr><td>可见性</td><td>私有，固定不可改公开</td></tr><tr><td>初始分支</td><td>main</td></tr></table></div><div class="card"><h2>main 保护目标</h2><table class="table"><tr><td>直接 push main</td><td><span class="chip danger">禁止</span></td></tr><tr><td>修改 main</td><td>只能通过 PR</td></tr><tr><td>agent 自动 merge</td><td>仅 CI 绿；无 CI 禁止</td></tr><tr><td>force push/delete main</td><td><span class="chip danger">固定禁止</span></td></tr></table></div></div>
-<div class="card" style="margin-top:16px"><h2>分步状态</h2><table class="table"><tr><th>步骤</th><th>用户可见状态</th><th>失败行为</th></tr><tr><td>创建私有仓库</td><td><span class="chip ok">允许 1 次</span></td><td>失败即停止</td></tr><tr><td>初始化/推送 main</td><td><span class="chip warn">仅允许初始内容</span></td><td>不得绕过 protection</td></tr><tr><td>应用 main 保护</td><td><span class="chip warn">只能加强到批准模板</span></td><td>失败必须标记仓库未安全就绪</td></tr><tr><td>后续修改 main</td><td>只能 PR</td><td>直接 push 必须拒绝</td></tr></table><div id="bootstrap-partial" class="target-note danger-note">部分失败示意：仓库已创建但 protection 失败时，不得继续授予写 main 能力，并提示人工处理。</div><a class="btn" href="#bootstrap-partial">查看部分失败状态</a></div>
+<div class="grid cols2" style="margin-top:16px"><div class="card emph"><h2>申请场景</h2><table class="table"><tr><td>来源</td><td>本地 git 项目</td></tr><tr><td>目标 owner</td><td>octo（示例账户/组织）</td></tr><tr><td>仓库名</td><td><input class="input small" value="agent-exp-new-project" data-repo-name></td></tr><tr><td>可见性</td><td>私有，固定不可改公开</td></tr><tr><td>初始分支</td><td><input class="input small" value="main" disabled></td></tr></table></div><div class="card"><h2>main 保护目标</h2><table class="table"><tr><td>直接 push main</td><td><span class="chip danger">禁止</span></td></tr><tr><td>修改 main</td><td>只能通过 PR</td></tr><tr><td>agent 自动 merge</td><td>仅 CI 绿；无 CI 禁止</td></tr><tr><td>force push/delete main</td><td><span class="chip danger">固定禁止</span></td></tr></table></div></div>
+<div class="card" style="margin-top:16px"><h2>分步授权与状态</h2><table class="table"><tr><th>步骤</th><th>授权决定</th><th>失败行为</th></tr><tr><td>创建私有仓库</td><td><span class="chip ok">允许 1 次</span></td><td>失败即停止</td></tr><tr><td>初始化/推送 main</td><td><span class="chip warn">仅允许初始内容</span></td><td>不得绕过 protection</td></tr><tr><td>应用 main 保护</td><td><span class="chip warn">只能加强到批准模板</span></td><td>失败必须标记仓库未安全就绪</td></tr><tr><td>后续修改 main</td><td>只能 PR</td><td>直接 push 必须拒绝</td></tr></table><div id="bootstrap-partial" class="target-note danger-note">部分失败示意：仓库已创建但 protection 失败时，不得继续授予写 main 能力，并提示人工处理。</div><a class="btn" href="#bootstrap-partial">查看部分失败状态</a></div>
 
     </main>
   </div>

@@ -33,7 +33,9 @@
 | Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、最近事件均可点击 |
 | 生成授权码 | [authorization-code.html](../design/high-fidelity/authorization-code.html) | 一次性/短寿命/用途限制/撤销状态 |
 | Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 申请列表、风险详情、全部/部分/拒绝入口 |
-| 部分批准与能力授权 | [partial-approval.html](../design/high-fidelity/partial-approval.html) | 按 agent/仓库/能力/约束授权、受限分支删除、仓库管理能力、最终差异 |
+| 部分批准与能力授权 | [partial-approval.html](../design/high-fidelity/partial-approval.html) | 按 agent/仓库/能力/约束授权、受限分支删除、仓库管理能力、最终差异与实时联动 |
+| 仓库创建与 main 保护 | [repository-bootstrap.html](../design/high-fidelity/repository-bootstrap.html) | 本地 git 创建远端仓库、初始推送、main 保护、链式依赖与失败状态 |
+| 分支黑白名单 | [branch-rules.html](../design/high-fidelity/branch-rules.html) | 可编辑写入/删除规则、启禁用、pattern 校验、自定义分支测试与有效结果预览 |
 | Audit | [audit-agent.html](../design/high-fidelity/audit-agent.html) | 审批视角审计、能力请求、重新授权入口、denied/token 元数据详情 |
 | 重新授权 | [reauth.html](../design/high-fidelity/reauth.html) | 显式启动 device flow，不自动续期 |
 | Settings | [settings-agent.html](../design/high-fidelity/settings-agent.html) | 低风险审批偏好与只读安全边界 |
@@ -56,7 +58,7 @@
 1. **安全信息优先**：风险 chips、批量警告和权限/理由不匹配提示比 agent 自述身份更醒目。
 2. **桌面密度**：使用双栏/三栏布局减少滚动；审批列表和详情同屏展示。
 3. **模式隔离**：顶部模式切换是唯一显式切换入口；每个模式的侧栏只链接本模式页面。人工模式下点击 Audit/Settings 必须停留在人工模式。
-4. **可点击完整性**：侧边导航必须有页面；按钮至少要进入对应页面或页内目标状态。静态稿没有后端，因此“保存/复制/撤销”等动作以 `:target` 状态示意，不伪装成真实持久化。
+4. **所见即所得的可交互性**：侧边导航必须有页面；关键授权控件必须能真实改变浏览器内状态、联动约束、校验输入并更新有效结果预览。高保真使用独立 `app.js` 做本地原型交互；它不接入后端、不持久化，也不代表正式前端技术栈。少量真实持久化动作只能以明确标注的状态模拟呈现，不得伪装成已经生效。
 5. **不显示秘密**：授权码示例使用明确伪数据；credential 只显示 fingerprint；token inventory 只显示 hash prefix；错误状态不输出 token/secret。
 6. **危险操作显式确认**：高风险授权、revoke、disable、rotation 都需要明显确认状态。
 7. **未验证声明明确标注**：agent 自报 project/name/version/reason 不作为安全事实。
@@ -80,7 +82,7 @@ Agent 审批模式只呈现一套统一问题：
 - 每个 agent 有独立策略上限；审批 application 只能缩小，不能扩大。
 - 同一 application 内不同仓库有独立能力矩阵，不能共用一组结果。
 - 删除分支是独立能力，不因“能写分支”自动允许。
-- 创建/更新 PR 与 merge PR 是不同能力；merge 可要求 checks/review。
+- 创建/更新 PR 与 merge PR 是不同能力；agent 自动 merge 只以 CI 绿为门，没有 CI 则不允许。
 - 仓库管理能力也只属于当前 agent/application，不是全局配置。
 
 ### 4.3 示例约束
@@ -89,7 +91,7 @@ Agent 审批模式只呈现一套统一问题：
 
 - `repo-a`：可读；只写 `agent/*`；只可删除已合并或 7 天未更新的 `agent/*` 短期分支；可开 PR；不可 merge。
 - `repo-b`：整体拒绝。
-- `repo-c`：可读；只写 `agent/exp-*`；不可删分支；可开 PR；checks/review 满足后才可 merge。
+- `repo-c`：可读；只写 `agent/exp-*`；不可删分支；可开 PR；merge 仅在 CI 绿时允许，无 CI 禁止。
 - 仓库管理：最多创建 1 个私有仓库；只允许为本次创建的仓库应用安全 main 保护；删除仓库、解除保护、修改设置、管理协作者固定禁止。
 
 这些是设计示例，不是最终 capability catalog。
@@ -107,9 +109,9 @@ Agent 审批模式只呈现一套统一问题：
 - 授权决定变化必须联动约束：改为拒绝时约束禁用；扩大授权时旧确认失效并必须重新确认；规则冲突时展示有效分支预览。
 - PR 数量上限是可配置约束，不是固定为 3；过高数量需要额外确认。
 - merge PR 不能相信 agent 自述。broker 只做一道明确门禁：执行时重新验证 CI 为绿；没有 CI、CI 非绿或查询失败即拒绝 agent 自动 merge。review 质量、CI 覆盖是否充分不由 broker 保证。
-- 本地 git 项目创建 GitHub 仓库并保护 main 是常见场景：用户可见约束应明确 main 禁止直接 push、只能通过 PR、required checks/review 满足。既有仓库 protection 修改是更高风险能力，必须单独确认。
+- 本地 git 项目创建 GitHub 仓库并保护 main 是常见场景：用户可见约束应明确 main 禁止直接 push、只能通过 PR。既有仓库 protection 修改是更高风险能力，必须单独确认。
 
-### 4.5 高级模式边界
+### 4.6 高级模式边界
 
 人工/高级模式可以展示内部实现映射、operation id、token permission mapping、ruleset/protection 依赖和机器审计详情；Agent 审批模式不得出现这些实现术语。
 
@@ -131,8 +133,8 @@ Agent 审批模式只呈现一套统一问题：
 4. 受限仓库管理能力的用户语言是否足够清楚，尤其是“创建仓库 + 只允许安全模板保护 main”的链式范围。
 5. 人工模式将 Token / Grants 合并为一个导航项。
 6. Dashboard 指标卡是否足够精简，是否需要增加“最近拒绝/最近 reauth”。
-7. 静态示意中的 `:target` 确认状态是否足以表达真实交互。
+7. 本地交互原型的联动粒度是否足以表达真实交互；哪些状态仍需补成独立页面。
 
 ## 7. 非目标
 
-不实现真实交互、路由、API 或前端状态管理；不代表 React/Vue/Svelte 或任何正式 WebUI 技术栈已批准；不进入可运行 Demo 阶段；不改变后端 API/schema 或批准新的权限模型。后端实现仍应等待高保真审核结论，避免前后端契约分叉。
+不实现生产级路由、API、后端集成或持久化；本地 `app.js` 仅用于高保真原型的所见即所得交互验证，不代表 React/Vue/Svelte 或任何正式 WebUI 技术栈已批准；不进入可运行 Demo 阶段；不改变后端 API/schema 或批准新的权限模型。后端实现仍应等待高保真审核结论，避免前后端契约分叉。
