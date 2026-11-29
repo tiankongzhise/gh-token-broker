@@ -12,6 +12,116 @@
   const BOOTSTRAP_STORAGE_KEY = 'gtbDemoBootstrapConfig';
   const BOOTSTRAP_DECISIONS_KEY = 'gtbDemoBootstrapDecisions';
 
+  const REPO_CAP_STORAGE_KEY = 'gtbDemoRepoCapabilities';
+  const REPO_CAP_DEFAULTS = {
+    'repo-a': {
+      decision: '批准并使用自定义子集',
+      read: '允许',
+      write: '按分支黑白名单限制',
+      deleteBranch: '按分支规则和删除条件限制',
+      pr: '允许',
+      prLimit: '3',
+      merge: '禁止',
+      issues: '只读/评论',
+      saved: true
+    },
+    'repo-b': {
+      decision: '拒绝',
+      read: '拒绝',
+      write: '拒绝',
+      deleteBranch: '拒绝',
+      pr: '拒绝',
+      prLimit: '1',
+      merge: '禁止',
+      issues: '拒绝',
+      saved: true
+    },
+    'repo-c': {
+      decision: '批准并使用自定义子集',
+      read: '允许',
+      write: '按分支黑白名单限制',
+      deleteBranch: '拒绝',
+      pr: '允许',
+      prLimit: '1',
+      merge: '仅 CI 绿；无 CI 禁止',
+      issues: '拒绝',
+      saved: true
+    }
+  };
+  const REPO_CAP_REQUESTS = {
+    'repo-a': {
+      reason: '继续已有功能迭代：读取仓库、推送 agent/* 分支并打开 PR；如获授权，仅清理符合条件的短期分支。',
+      use: 'clone/pull 仓库，推送 agent/*，创建或更新 PR；不请求直接写 main。',
+      necessity: '只读无法完成分支迭代；删除分支只用于清理已完成实验，不是核心路径。',
+      boundary: '不直接写 main/release，不 force push，不删除受保护分支，不关闭他人 issue。'
+    },
+    'repo-b': {
+      reason: '顺带申请以便可能批量迁移，但没有给出具体任务或时间窗口。',
+      use: '描述模糊，只说“可能需要读写”。',
+      necessity: '必要性不足：没有说明为什么不能用 repo-a/repo-c 或只读权限完成。',
+      boundary: '没有明确边界；这正是默认拒绝它的原因。'
+    },
+    'repo-c': {
+      reason: '做一次受限实验集成验证，只需要一个实验分支和一个 PR。',
+      use: '读取仓库，推送 agent/exp-*，创建一个 PR；只有 CI 绿时才可能自动 merge。',
+      necessity: '需要写实验分支和 PR；不需要删除分支，也不需要 issues 写权限。',
+      boundary: '最多一个活跃实验分支；无 CI 不 merge；不使用 issues；不删除任何分支。'
+    }
+  };
+
+  function cloneRepoCapDefaults() {
+    return JSON.parse(JSON.stringify(REPO_CAP_DEFAULTS));
+  }
+
+  function loadRepoCapStates() {
+    const base = cloneRepoCapDefaults();
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(REPO_CAP_STORAGE_KEY) || '{}');
+      Object.keys(base).forEach((repoName) => {
+        if (stored[repoName]) base[repoName] = Object.assign(base[repoName], stored[repoName]);
+      });
+    } catch (_) { /* invalid demo state is ignored */ }
+    return base;
+  }
+
+  function persistRepoCapState(repoName, caps) {
+    caps.saved = true;
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(REPO_CAP_STORAGE_KEY) || '{}');
+      stored[repoName] = Object.assign({}, caps, { saved: true });
+      sessionStorage.setItem(REPO_CAP_STORAGE_KEY, JSON.stringify(stored));
+    } catch (_) { /* local demo can continue without session storage */ }
+  }
+
+  function validateRepoCapState(caps) {
+    const errors = [];
+    if (!caps || caps.decision.includes('拒绝')) return errors;
+    if (caps.pr === '允许') {
+      const value = Number(caps.prLimit);
+      if (!Number.isInteger(value) || value < 1) errors.push('打开 PR 数量上限必须是大于等于 1 的整数');
+    }
+    return errors;
+  }
+
+  function shortCapValue(value) {
+    if (value.includes('所有分支')) return '所有分支（高风险）';
+    if (value.includes('删除条件')) return '规则+条件受限';
+    if (value.includes('黑白名单')) return '规则受限';
+    return value;
+  }
+
+  function summarizeRepoCaps(caps) {
+    if (!caps || caps.decision.includes('拒绝')) return '无能力，不创建授权';
+    const pr = caps.pr === '允许' ? `PR≤${caps.prLimit}` : 'PR拒绝';
+    return `写：${shortCapValue(caps.write)}；删：${shortCapValue(caps.deleteBranch)}；${pr}；merge：${caps.merge}`;
+  }
+
+  function repoDecisionMeta(caps) {
+    if (!caps || caps.decision.includes('拒绝')) return { label: '拒绝', kind: 'danger' };
+    if (caps.decision.includes('按申请上限')) return { label: '按申请上限', kind: 'danger' };
+    return { label: '自定义子集', kind: 'warn' };
+  }
+
   function rowByLabel(root, label) {
     return $$('tr', root).find((tr) => text(tr.cells && tr.cells[0]).includes(label));
   }
@@ -73,112 +183,23 @@
   function initPartialApproval() {
     if (!location.pathname.endsWith('partial-approval.html')) return;
     const repos = ['repo-a', 'repo-b', 'repo-c'];
-    const state = {};
 
-    function chooseOption(row, preferred) {
-      const select = row && row.querySelector('select');
-      if (!select) return;
-      const option = Array.from(select.options).find((opt) => preferred.some((part) => opt.textContent.includes(part)));
-      if (option) select.value = option.value;
-    }
-
-    function applyUpperBounds(section) {
-      const rows = capabilityRows(section);
-      chooseOption(rows['写入分支'], ['所有分支']);
-      chooseOption(rows['删除分支'], ['所有分支']);
-      chooseOption(rows['Merge Pull Request'], ['直接允许']);
-      chooseOption(rows['创建/更新 Pull Request'], ['允许']);
-      chooseOption(rows['Issues'], ['读写']);
-    }
-
-    function upperWarning(section) {
-      let warning = section.querySelector('[data-upper-warning]');
-      if (!warning) {
-        warning = document.createElement('div');
-        warning.dataset.upperWarning = '1';
-        warning.className = 'banner danger';
-        warning.style.marginTop = '10px';
-        const firstTable = section.querySelector('table');
-        firstTable.parentElement.insertBefore(warning, firstTable.nextSibling);
-      }
-      return warning;
-    }
-
-    function updateRepo(repo) {
-      const section = document.getElementById(repo);
-      if (!section) return;
-      const decision = section.querySelector('select');
-      const rows = capabilityRows(section);
-      const rejected = decision.value.includes('拒绝');
-      const upper = decision.value.includes('按申请上限');
-      section.classList.toggle('is-disabled', rejected);
-      setControlsDisabled(section, rejected, decision);
-      const warning = upperWarning(section);
-      warning.style.display = upper && !rejected ? 'block' : 'none';
-      warning.textContent = '按申请上限批准会把各项能力扩大到 agent 申请的上限；旧约束确认失效，必须逐项重新确认。';
-
-      Object.entries(rows).forEach(([label, row]) => {
-        const control = row.querySelector('select');
-        const constraintCell = row.cells[3] || row.cells[row.cells.length - 1];
-        const note = noteInCell(constraintCell, `${repo}-${label}`);
-        if (!control) return;
-        const denied = isDeniedValue(control.value);
-        constraintCell.classList.toggle('constraint-off', denied);
-        $$('input,select,button', constraintCell).forEach((el) => {
-          el.disabled = denied || rejected;
-        });
-        if (label === '写入分支') {
-          if (control.value.includes('拒绝')) note.textContent = '已拒绝写入；branch pattern、数量限制和 force-push 约束均不适用。';
-          else if (control.value.includes('所有分支')) note.textContent = '高风险扩大：黑名单仍应保留 main/release/*，且必须重新确认。';
-          else note.textContent = `写入范围：${control.value}；默认拒绝，黑名单优先。详细规则在分支规则编辑器中调整。`;
+    function renderRepoOverview() {
+      const states = loadRepoCapStates();
+      repos.forEach((repoName) => {
+        const row = document.querySelector(`[data-repo-overview="${repoName}"]`);
+        if (!row) return;
+        const caps = states[repoName];
+        const meta = repoDecisionMeta(caps);
+        const chip = row.querySelector('[data-repo-decision]');
+        const summary = row.querySelector('[data-repo-summary]');
+        if (chip) {
+          chip.textContent = meta.label;
+          chip.className = `chip ${meta.kind}`;
         }
-        if (label === '删除分支') {
-          if (control.value.includes('拒绝')) note.textContent = '已拒绝删除分支。';
-          else if (control.value.includes('所有分支')) note.textContent = '高风险扩大：删除黑名单仍优先，且必须重新确认。';
-          else note.textContent = '删除仅允许命中白名单且满足 merged/age/count 条件；protected/default branch 永远禁止。';
-        }
-        if (label === 'Merge Pull Request') {
-          if (isDeniedValue(control.value)) note.textContent = '禁止 agent 自动 merge。';
-          else if (control.value.includes('直接')) note.textContent = '高风险：直接 merge 不经过 CI-green gate。';
-          else note.textContent = '仅 CI 绿允许 merge；无 CI、CI 非绿或查询失败均拒绝。broker 不保证 CI 质量。';
-        }
+        if (summary) summary.textContent = summarizeRepoCaps(caps);
       });
-
-      const prRow = rows['创建/更新 Pull Request'];
-      let prOk = true;
-      if (prRow) {
-        const input = prRow.querySelector('input');
-        if (input) {
-          const note = noteInCell(input.closest('td'), `${repo}-pr-limit`);
-          prOk = validatePositiveInt(input, note, '打开 PR 数量上限');
-        }
-      }
-
-      const summary = findOverviewCell(repo);
-      if (summary) {
-        if (rejected) summary.textContent = '无能力，不创建授权';
-        else {
-          const write = rows['写入分支'] ? rows['写入分支'].querySelector('select').value : '—';
-          const del = rows['删除分支'] ? rows['删除分支'].querySelector('select').value : '—';
-          const merge = rows['Merge Pull Request'] ? rows['Merge Pull Request'].querySelector('select').value : '—';
-          summary.textContent = `写：${write}；删：${del}；merge：${merge}`;
-        }
-      }
-      state[repo] = { rejected, prOk };
     }
-
-    repos.forEach((repo) => {
-      const section = document.getElementById(repo);
-      if (!section) return;
-      const decision = section.querySelector('select');
-      decision.addEventListener('change', () => {
-        if (decision.value.includes('按申请上限')) applyUpperBounds(section);
-        updateRepo(repo);
-      });
-      section.addEventListener('change', () => updateRepo(repo));
-      section.addEventListener('input', () => updateRepo(repo));
-      updateRepo(repo);
-    });
 
     function initRepositoryManagement() {
       const section = document.getElementById('repository-management');
@@ -224,40 +245,6 @@
       update();
     }
 
-    function initMergeGateSimulator() {
-      const repoC = document.getElementById('repo-c');
-      if (!repoC || document.getElementById('merge-gate-simulator')) return;
-      const card = document.createElement('div');
-      card.className = 'card';
-      card.id = 'merge-gate-simulator';
-      card.style.marginTop = '16px';
-      card.innerHTML = '<h2>merge CI-green gate 实时模拟</h2><div class="grid cols2"><div><label class="muted small">CI 状态</label><select id="ci-state"><option selected>CI 绿</option><option>没有 CI</option><option>CI 非绿</option><option>CI 状态查询失败</option></select></div><div><label class="muted small">模拟结果</label><div id="merge-gate-result" class="banner info">等待计算</div></div></div><div class="muted small" style="margin-top:8px">该模拟使用 repo-c 当前 merge 授权选择；broker 不评价 CI 质量，只执行明确门禁。</div>';
-      repoC.parentElement.after(card);
-      const ci = card.querySelector('#ci-state');
-      const result = card.querySelector('#merge-gate-result');
-      function update() {
-        const row = rowByLabel(repoC, 'Merge Pull Request');
-        const decision = row ? row.querySelector('select').value : '';
-        let allowed = false;
-        let reason = '';
-        if (isDeniedValue(decision)) reason = 'merge 能力已被禁止。';
-        else if (decision.includes('直接')) {
-          allowed = true;
-          reason = '直接允许不经过 CI-green gate；这是高风险扩大。';
-        } else if (ci.value === 'CI 绿') {
-          allowed = true;
-          reason = 'CI 绿，允许 agent 自动 merge。';
-        } else {
-          reason = `${ci.value}，不允许 agent 自动 merge。`;
-        }
-        result.className = allowed ? 'banner info' : 'banner danger';
-        result.textContent = `${allowed ? '允许' : '拒绝'}：${reason}`;
-      }
-      card.addEventListener('change', update);
-      repoC.addEventListener('change', update);
-      update();
-    }
-
     function applySavedSubconfigs() {
       const management = document.getElementById('repository-management');
       if (management) {
@@ -296,30 +283,31 @@
             note.style.display = 'block';
             branchCard.appendChild(note);
           }
-          const repos = ['repo-a', 'repo-c'].filter((repoName) => branchState[repoName]).join('、');
-          note.textContent = `已从分支规则子配置页载入 ${repos} 的浏览器内 demo 配置；最终授权仍需在本页统一确认。`;
+          const imported = ['repo-a', 'repo-c'].filter((repoName) => branchState[repoName]).join('、');
+          note.textContent = `已从分支规则子配置页载入 ${imported} 的浏览器内 demo 配置；最终授权仍需在本页统一确认。`;
         }
       }
     }
 
+    renderRepoOverview();
     applySavedSubconfigs();
     initRepositoryManagement();
-    initMergeGateSimulator();
 
-    const confirm = $$('a.btn').find((a) => text(a).includes('确认 2 个仓库授权'));
+    const confirm = $$('a.btn').find((a) => text(a).includes('确认仓库授权'));
     const confirmed = document.getElementById('confirmed');
     if (confirm && confirmed) {
       confirm.addEventListener('click', (event) => {
         event.preventDefault();
-        const invalid = repos.filter((repo) => state[repo] && state[repo].prOk === false);
+        const states = loadRepoCapStates();
+        const invalid = repos.filter((repoName) => validateRepoCapState(states[repoName]).length);
         confirmed.style.display = 'block';
         if (invalid.length) {
           confirmed.classList.add('danger-note');
-          confirmed.textContent = `不能确认：${invalid.join('、')} 的 PR 数量上限无效。请先修正。`;
+          confirmed.textContent = `不能确认：${invalid.join('、')} 的 PR 数量上限无效。请先进入仓库能力子配置页修正。`;
           return;
         }
         confirmed.classList.remove('danger-note');
-        confirmed.textContent = `确认结果预览：repo-a（${text(findOverviewCell('repo-a'))}）；repo-b（${text(findOverviewCell('repo-b'))}）；repo-c（${text(findOverviewCell('repo-c'))}）。本原型只更新浏览器内状态，不持久化。`;
+        confirmed.textContent = `确认结果预览：repo-a（${summarizeRepoCaps(states['repo-a'])}）；repo-b（${summarizeRepoCaps(states['repo-b'])}）；repo-c（${summarizeRepoCaps(states['repo-c'])}）。仓库创建与分支规则子配置也会作为同一次决定记录；本原型只更新浏览器内状态，不持久化。`;
       });
     }
 
@@ -328,18 +316,201 @@
     if (rejectAll && rejectNote) {
       rejectAll.addEventListener('click', (event) => {
         event.preventDefault();
-        repos.forEach((repo) => {
-          const decision = document.getElementById(repo)?.querySelector('select');
-          if (decision) {
-            decision.value = '拒绝';
-            decision.dispatchEvent(new Event('change', { bubbles: true }));
-          }
+        const states = loadRepoCapStates();
+        repos.forEach((repoName) => {
+          Object.assign(states[repoName], {
+            decision: '拒绝',
+            read: '拒绝',
+            write: '拒绝',
+            deleteBranch: '拒绝',
+            pr: '拒绝',
+            merge: '禁止',
+            issues: '拒绝'
+          });
+          persistRepoCapState(repoName, states[repoName]);
         });
+        renderRepoOverview();
         rejectNote.style.display = 'block';
         rejectNote.classList.add('danger-note');
         rejectNote.textContent = '已在浏览器内 demo 将全部仓库决定设为拒绝；仓库管理能力仍需单独确认，本状态未持久化。';
       });
     }
+  }
+
+  function initRepoCapabilities() {
+    if (!location.pathname.endsWith('repo-capabilities.html')) return;
+    const editor = document.getElementById('repo-capability-editor');
+    const tabs = document.querySelector('[data-repo-tabs]');
+    if (!editor || !tabs) return;
+    const repos = ['repo-a', 'repo-b', 'repo-c'];
+    const state = loadRepoCapStates();
+    let current = new URLSearchParams(location.search).get('repo') || 'repo-a';
+    if (!repos.includes(current)) current = 'repo-a';
+    const upperBounds = {
+      read: '允许',
+      write: '所有分支',
+      deleteBranch: '所有分支',
+      pr: '允许',
+      prLimit: '10',
+      merge: '直接允许',
+      issues: '读写'
+    };
+
+    function optionTags(values, selected) {
+      return values.map((value) => `<option ${value === selected ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+    }
+
+    function renderTabs() {
+      tabs.innerHTML = repos.map((repoName) => {
+        const caps = state[repoName];
+        const meta = repoDecisionMeta(caps);
+        const active = repoName === current;
+        return `<button class="btn ${active ? 'primary' : ''}" type="button" data-repo-tab="${repoName}">octo/${repoName} · ${meta.label}${caps.saved ? '' : ' · 未保存'}</button>`;
+      }).join('');
+    }
+
+    function updateValidationNote() {
+      const caps = state[current];
+      const note = editor.querySelector('[data-validation-note]');
+      if (!note) return;
+      const errors = validateRepoCapState(caps);
+      const prInput = editor.querySelector('[data-cap-field="prLimit"]');
+      if (prInput) prInput.classList.toggle('invalid', errors.length > 0);
+      note.textContent = errors.length ? errors.join('；') : '当前仓库配置可保存；保存只写入浏览器内 demo 状态。';
+      note.className = errors.length ? 'field-note danger-text small' : 'field-note muted small';
+    }
+
+    function updateMergeGate() {
+      const ci = editor.querySelector('[data-ci-state]');
+      const result = editor.querySelector('[data-merge-gate-result]');
+      if (!ci || !result) return;
+      const caps = state[current];
+      let allowed = false;
+      let reason = '';
+      if (caps.decision.includes('拒绝')) reason = '仓库整体被拒绝，不创建授权。';
+      else if (caps.merge === '禁止') reason = 'merge 能力已被禁止。';
+      else if (caps.merge.includes('直接')) {
+        allowed = true;
+        reason = '直接允许不经过 CI-green gate；这是高风险扩大。';
+      } else if (ci.value === 'CI 绿') {
+        allowed = true;
+        reason = 'CI 绿，允许 agent 自动 merge。';
+      } else {
+        reason = `${ci.value}，不允许 agent 自动 merge。`;
+      }
+      result.className = allowed ? 'banner info' : 'banner danger';
+      result.textContent = `${allowed ? '允许' : '拒绝'}：${reason}`;
+    }
+
+    function renderEditor() {
+      const caps = state[current];
+      const req = REPO_CAP_REQUESTS[current];
+      const meta = repoDecisionMeta(caps);
+      const rejected = caps.decision.includes('拒绝');
+      const disabled = rejected ? 'disabled' : '';
+      const prDisabled = rejected || caps.pr === '拒绝' ? 'disabled' : '';
+      const upperWarning = caps.decision.includes('按申请上限') && !rejected
+        ? '<div class="banner danger" style="margin-top:12px">按申请上限批准会把各项能力扩大到 agent 申请的上限；旧约束确认失效，必须逐项重新确认。</div>'
+        : '';
+      editor.innerHTML = `<section class="card emph" data-current-repo="${current}">
+        <div class="between"><h2>octo/${current}</h2><span class="chip ${meta.kind}">${meta.label}</span></div>
+        <h3>agent 申请说明（未验证）</h3>
+        <table class="table"><tr><td>申请理由</td><td>${escapeHtml(req.reason)}</td></tr><tr><td>准备如何使用</td><td>${escapeHtml(req.use)}</td></tr><tr><td>必要性</td><td>${escapeHtml(req.necessity)}</td></tr><tr><td>边界情况</td><td>${escapeHtml(req.boundary)}</td></tr></table>
+        <div class="banner info" style="margin-top:12px">这些说明只用于帮助判断，不是安全事实。最终仍以下面的能力矩阵和约束为准。</div>
+        ${upperWarning}
+        <table class="table" style="margin-top:12px"><tr><td>仓库决定</td><td><select data-cap-field="decision">${optionTags(['批准并使用自定义子集', '按申请上限批准', '拒绝'], caps.decision)}</select></td></tr></table>
+        <h3 style="margin-top:14px">能力矩阵</h3>
+        <table class="table"><tr><th>能力</th><th>申请上限</th><th>最终授权</th><th>约束</th></tr>
+          <tr><td>读取仓库内容</td><td>允许</td><td><select data-cap-field="read" ${disabled}>${optionTags(['允许', '拒绝'], caps.read)}</select></td><td>全部内容；拒绝读取时其他能力无意义。</td></tr>
+          <tr><td>写入分支</td><td>所有分支</td><td><select data-cap-field="write" ${disabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.write)}</select></td><td>分支名范围由黑白名单控制；默认拒绝，黑名单优先。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 写入规则</a></td></tr>
+          <tr><td>删除分支</td><td>所有分支</td><td><select data-cap-field="deleteBranch" ${disabled}>${optionTags(['按分支规则和删除条件限制', '所有分支', '拒绝'], caps.deleteBranch)}</select></td><td>分支名黑白名单只决定候选；merged、未更新天数和每日次数在分支规则页独立调整；若细节页开关与本能力决定不一致，以更严格拒绝为准。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 删除规则与条件</a></td></tr>
+          <tr><td>创建/更新 Pull Request</td><td>允许</td><td><select data-cap-field="pr" ${disabled}>${optionTags(['允许', '拒绝'], caps.pr)}</select></td><td><input class="input small" style="width:70px;display:inline-block" data-cap-field="prLimit" value="${escapeHtml(caps.prLimit)}" ${prDisabled}> 个打开 PR；可按需要调整，过高数量需额外确认<div data-validation-note class="field-note muted small"></div></td></tr>
+          <tr><td>Merge Pull Request</td><td>直接 merge</td><td><select data-cap-field="merge" ${disabled}>${optionTags(['直接允许', '仅 CI 绿；无 CI 禁止', '禁止'], caps.merge)}</select></td><td>broker 只执行 CI-green gate；不保证 CI 或 review 质量。</td></tr>
+          <tr><td>Issues</td><td>读写</td><td><select data-cap-field="issues" ${disabled}>${optionTags(['读写', '只读/评论', '拒绝'], caps.issues)}</select></td><td>不可关闭他人 issue；不需要时应拒绝。</td></tr>
+        </table>
+        <div class="card" style="margin-top:14px"><h3>merge CI-green gate 实时模拟</h3><div class="grid cols2"><div><label class="muted small">CI 状态</label><select data-ci-state><option selected>CI 绿</option><option>没有 CI</option><option>CI 非绿</option><option>CI 状态查询失败</option></select></div><div><label class="muted small">模拟结果</label><div data-merge-gate-result class="banner info">等待计算</div></div></div></div>
+        <div class="row wrap" style="margin-top:14px"><button class="btn primary" type="button" data-repo-action="save-current">保存当前仓库</button><button class="btn" type="button" data-repo-action="save-all">保存全部并返回权限配置</button><a class="btn ghost" href="partial-approval.html#repository-capabilities">放弃更改并返回</a><span class="${caps.saved ? 'muted' : 'warn-text'} small">${caps.saved ? '已保存到浏览器内 demo 状态。' : '有未保存修改。'}</span></div>
+      </section>`;
+      updateValidationNote();
+      updateMergeGate();
+    }
+
+    function renderAll() {
+      renderTabs();
+      renderEditor();
+    }
+
+    function saveCurrent() {
+      const caps = state[current];
+      const errors = validateRepoCapState(caps);
+      if (errors.length) {
+        updateValidationNote();
+        showTarget('repo-cap-save-error', `不能保存 ${current}：${errors.join('；')}`, true);
+        return false;
+      }
+      persistRepoCapState(current, caps);
+      const errorBox = document.getElementById('repo-cap-save-error');
+      if (errorBox) errorBox.style.display = 'none';
+      renderAll();
+      return true;
+    }
+
+    function saveAllAndReturn() {
+      const invalid = repos.filter((repoName) => validateRepoCapState(state[repoName]).length);
+      if (invalid.length) {
+        current = invalid[0];
+        history.replaceState(null, '', `repo-capabilities.html?repo=${current}`);
+        renderAll();
+        showTarget('repo-cap-save-error', `不能保存并返回：${invalid.join('、')} 的配置无效。`, true);
+        return;
+      }
+      repos.forEach((repoName) => persistRepoCapState(repoName, state[repoName]));
+      window.location.href = 'partial-approval.html#repository-capabilities';
+    }
+
+    tabs.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-repo-tab]');
+      if (!btn) return;
+      current = btn.dataset.repoTab;
+      history.replaceState(null, '', `repo-capabilities.html?repo=${current}`);
+      renderAll();
+    });
+
+    editor.addEventListener('input', (event) => {
+      const el = event.target;
+      const field = el.dataset ? el.dataset.capField : '';
+      if (!field) return;
+      state[current][field] = el.value;
+      state[current].saved = false;
+      if (field !== 'decision' && state[current].decision.includes('按申请上限')) state[current].decision = '批准并使用自定义子集';
+      updateValidationNote();
+      renderTabs();
+    });
+
+    editor.addEventListener('change', (event) => {
+      const el = event.target;
+      if (el.matches('[data-ci-state]')) {
+        updateMergeGate();
+        return;
+      }
+      const field = el.dataset ? el.dataset.capField : '';
+      if (!field) return;
+      state[current][field] = el.value;
+      state[current].saved = false;
+      if (field === 'decision' && el.value.includes('按申请上限')) Object.assign(state[current], upperBounds);
+      if (field !== 'decision' && state[current].decision.includes('按申请上限')) state[current].decision = '批准并使用自定义子集';
+      renderAll();
+    });
+
+    document.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-repo-action]');
+      if (!btn) return;
+      event.preventDefault();
+      if (btn.dataset.repoAction === 'save-current') saveCurrent();
+      if (btn.dataset.repoAction === 'save-all') saveAllAndReturn();
+    });
+
+    renderAll();
   }
 
   function escapeRegExp(value) {
@@ -363,10 +534,16 @@
         writeDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }],
         deleteAllow: [{ pattern: 'agent/*', enabled: true }],
         deleteDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }, { pattern: 'protected/*', enabled: true }],
-        merged: true,
-        age: '7',
-        count: '5',
+        mergeRule: '仅允许已合并',
+        ageRule: '至少 N 天未更新',
+        ageDays: '7',
+        conditionMode: '满足任一',
+        rateLimitEnabled: true,
+        rateLimitCount: '5',
         test: 'agent/fix-1',
+        testMerged: '已合并',
+        testAge: '8',
+        testUsedToday: '0',
         saved: false
       },
       'repo-c': {
@@ -376,14 +553,21 @@
         writeDeny: [{ pattern: 'main', enabled: true }],
         deleteAllow: [],
         deleteDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }, { pattern: 'protected/*', enabled: true }],
-        merged: true,
-        age: '7',
-        count: '1',
+        mergeRule: '仅允许已合并',
+        ageRule: '至少 N 天未更新',
+        ageDays: '7',
+        conditionMode: '满足任一',
+        rateLimitEnabled: true,
+        rateLimitCount: '1',
         test: 'agent/exp-demo',
+        testMerged: '已合并',
+        testAge: '8',
+        testUsedToday: '0',
         saved: false
       },
       'repo-b': { denied: true }
     };
+
     function freshState() {
       const base = JSON.parse(JSON.stringify(initialState));
       try {
@@ -404,6 +588,18 @@
       } catch (_) { /* local demo can continue without session storage */ }
     }
 
+    function optionTags(values, selected) {
+      return values.map((value) => `<option ${value === selected ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+    }
+
+    function positiveInt(value) {
+      return /^\d+$/.test(String(value)) && Number(value) >= 1;
+    }
+
+    function nonNegativeInt(value) {
+      return /^\d+$/.test(String(value)) && Number(value) >= 0;
+    }
+
     function patternValidity(pattern) {
       if (!pattern.trim()) return 'empty';
       if (pattern.trim() === '*' || pattern.includes('**')) return 'too-broad';
@@ -420,11 +616,24 @@
       return 'deny-default';
     }
 
+    function activeConditionResults(repo) {
+      const results = [];
+      if (repo.mergeRule === '仅允许已合并') results.push(repo.testMerged === '已合并');
+      if (repo.mergeRule === '仅允许未合并（高风险）') results.push(repo.testMerged !== '已合并');
+      if (repo.ageRule === '至少 N 天未更新') results.push(Number(repo.testAge) >= Number(repo.ageDays));
+      if (repo.ageRule === '最近 N 天内有更新（高风险）') results.push(Number(repo.testAge) <= Number(repo.ageDays));
+      return results;
+    }
+
     function decideDelete(ref, repo) {
       if (!repo.deleteEnabled) return 'capability-off';
       if (activeRules(repo.deleteDeny).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'deny-blacklist';
-      if (activeRules(repo.deleteAllow).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'conditional';
-      return 'deny-default';
+      if (!activeRules(repo.deleteAllow).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'deny-default';
+      const results = activeConditionResults(repo);
+      const conditionPass = results.length === 0 || (repo.conditionMode === '满足任一' ? results.some(Boolean) : results.every(Boolean));
+      if (!conditionPass) return 'deny-condition';
+      if (repo.rateLimitEnabled && Number(repo.testUsedToday) >= Number(repo.rateLimitCount)) return 'deny-rate';
+      return 'allow-now';
     }
 
     function validationErrors(repo) {
@@ -437,18 +646,31 @@
         });
       });
       if (repo.deleteEnabled) {
-        if (!/^\d+$/.test(repo.age) || Number(repo.age) < 1) errors.push('删除附加条件 age');
-        if (!/^\d+$/.test(repo.count) || Number(repo.count) < 1) errors.push('删除附加条件 count');
+        if (repo.ageRule !== '不限制更新时间' && !positiveInt(repo.ageDays)) errors.push('未更新天数必须是大于等于 1 的整数');
+        if (repo.rateLimitEnabled && !positiveInt(repo.rateLimitCount)) errors.push('每日删除次数必须是大于等于 1 的整数');
+        if (!nonNegativeInt(repo.testAge)) errors.push('测试分支未更新天数必须是非负整数');
+        if (!nonNegativeInt(repo.testUsedToday)) errors.push('当日已删除次数必须是非负整数');
       }
       return errors;
     }
 
     function chipFor(result) {
-      if (result === 'allow') return '<span class="chip ok">允许</span>';
-      if (result === 'conditional') return '<span class="chip warn">规则允许，仍受删除条件限制</span>';
+      if (result === 'allow') return '<span class="chip ok">允许写入</span>';
+      if (result === 'allow-now') return '<span class="chip ok">当前模拟允许删除</span>';
+      if (result === 'deny-condition') return '<span class="chip warn">候选命中，但删除条件不满足</span>';
+      if (result === 'deny-rate') return '<span class="chip warn">候选命中，但达到每日次数上限</span>';
       if (result === 'deny-blacklist') return '<span class="chip danger">黑名单拒绝</span>';
       if (result === 'capability-off') return '<span class="chip danger">删除能力关闭</span>';
       return '<span class="chip danger">默认拒绝</span>';
+    }
+
+    function describeConditions(repo) {
+      const parts = [];
+      if (repo.mergeRule !== '不限制合并状态') parts.push(repo.mergeRule);
+      if (repo.ageRule !== '不限制更新时间') parts.push(repo.ageRule.replace('N', repo.ageDays));
+      const condition = parts.length ? `${parts.join('、')}；组合：${repo.conditionMode}` : 'merged/更新时间不额外限制';
+      const rate = repo.rateLimitEnabled ? `每天最多 ${repo.rateLimitCount} 次` : '不限次数（高风险）';
+      return `${condition}；频率：${rate}`;
     }
 
     function ruleRows(repoName, kind, type) {
@@ -469,10 +691,11 @@
       if (repo.test.trim() && !refs.includes(repo.test.trim())) refs.push(repo.test.trim());
       const rows = refs.map((ref) => `<tr><td>${escapeHtml(ref)}</td><td>${chipFor(decideWrite(ref, repo))}</td><td>${chipFor(decideDelete(ref, repo))}</td></tr>`).join('');
       const errors = validationErrors(repo);
-      const condText = `${repo.merged ? 'merged 或 ' : ''}age≥${escapeHtml(repo.age)}d；count≤${escapeHtml(repo.count)}/day`;
+      const condText = describeConditions(repo);
+      const testText = `测试分支状态：${repo.testMerged}、${escapeHtml(repo.testAge)} 天未更新、今天已删除 ${escapeHtml(repo.testUsedToday)} 次`;
       const preview = section.querySelector('[data-preview]');
       preview.innerHTML = `<table class="table"><tr><th>分支</th><th>写入</th><th>删除</th></tr>${rows}</table>
-        <div class="${errors.length ? 'target-note danger-note' : 'target-note'}" style="display:block">${errors.length ? `存在非法或过宽 pattern/条件：${errors.map(escapeHtml).join('、')}。保存会被阻止。` : `当前规则有效；删除附加条件：${condText}。`}</div>`;
+        <div class="${errors.length ? 'target-note danger-note' : 'target-note'}" style="display:block">${errors.length ? `存在非法或过宽 pattern/条件：${errors.map(escapeHtml).join('、')}。保存会被阻止。` : `当前规则有效；删除条件：${escapeHtml(condText)}。${escapeHtml(testText)}。`}</div>`;
       const saveStatus = section.querySelector('[data-save-status]');
       saveStatus.textContent = repo.saved ? '已保存到浏览器内 demo 状态；刷新页面会丢失。' : '有未保存修改。';
       saveStatus.className = repo.saved ? 'muted small' : 'warn-text small';
@@ -485,26 +708,40 @@
       section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip warn">独立编辑实体</span></div>
         <div class="grid cols2">
           <div>
-            <h3>写入规则</h3>
+            <h3>写入规则：分支名黑白名单</h3>
             <table class="table"><tr><th>类型</th><th>pattern</th><th>状态</th><th>操作</th></tr>${ruleRows(repoName, 'write', 'allow')}${ruleRows(repoName, 'write', 'deny')}</table>
             <div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-action="add-rule" data-repo="${repoName}" data-key="writeAllow">加写入白名单</button><button class="btn danger" type="button" data-action="add-rule" data-repo="${repoName}" data-key="writeDeny">加写入黑名单</button></div>
             <div class="muted small" style="margin-top:8px">force push：<span class="chip danger">固定禁止</span></div>
           </div>
           <div>
-            <h3>删除规则</h3>
+            <h3>删除规则：分支名黑白名单 + 独立条件</h3>
             <div class="row" style="margin-bottom:8px"><span class="muted small">删除能力</span><select style="max-width:180px" data-repo="${repoName}" data-field="deleteEnabled"><option ${repo.deleteEnabled ? 'selected' : ''}>启用</option><option ${repo.deleteEnabled ? '' : 'selected'}>禁用</option></select></div>
-            <table class="table"><tr><th>类型</th><th>pattern</th><th>状态</th><th>操作</th></tr>${ruleRows(repoName, 'delete', 'allow')}${ruleRows(repoName, 'delete', 'deny')}</table>
-            <div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-action="add-rule" data-repo="${repoName}" data-key="deleteAllow" ${repo.deleteEnabled ? '' : 'disabled'}>加删除白名单</button><button class="btn danger" type="button" data-action="add-rule" data-repo="${repoName}" data-key="deleteDeny" ${repo.deleteEnabled ? '' : 'disabled'}>加删除黑名单</button></div>
-            <div style="margin-top:8px"><label><input type="checkbox" ${repo.merged ? 'checked' : ''} data-repo="${repoName}" data-field="merged"> 已合并</label> 或 <input class="input small" style="width:60px;display:inline-block" value="${escapeHtml(repo.age)}" data-repo="${repoName}" data-field="age"> 天未更新；最多 <input class="input small" style="width:60px;display:inline-block" value="${escapeHtml(repo.count)}" data-repo="${repoName}" data-field="count"> 次/天</div>
+            <div data-delete-dependent>
+              <table class="table"><tr><th>类型</th><th>pattern</th><th>状态</th><th>操作</th></tr>${ruleRows(repoName, 'delete', 'allow')}${ruleRows(repoName, 'delete', 'deny')}</table>
+              <div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-action="add-rule" data-repo="${repoName}" data-key="deleteAllow">加删除白名单</button><button class="btn danger" type="button" data-action="add-rule" data-repo="${repoName}" data-key="deleteDeny">加删除黑名单</button></div>
+              <h4 style="margin-top:12px">独立删除条件</h4>
+              <div class="grid cols3">
+                <div><label class="muted small">合并状态</label><select data-repo="${repoName}" data-field="mergeRule">${optionTags(['不限制合并状态', '仅允许已合并', '仅允许未合并（高风险）'], repo.mergeRule)}</select></div>
+                <div><label class="muted small">更新时间条件</label><select data-repo="${repoName}" data-field="ageRule">${optionTags(['不限制更新时间', '至少 N 天未更新', '最近 N 天内有更新（高风险）'], repo.ageRule)}</select></div>
+                <div><label class="muted small">条件组合</label><select data-repo="${repoName}" data-field="conditionMode">${optionTags(['满足任一', '必须同时满足'], repo.conditionMode)}</select></div>
+              </div>
+              <div class="row wrap" style="margin-top:8px"><span class="muted small">N =</span><input class="input small" style="width:70px" value="${escapeHtml(repo.ageDays)}" data-repo="${repoName}" data-field="ageDays"><span class="muted small">天</span><select style="max-width:190px" data-repo="${repoName}" data-field="rateLimitEnabled"><option ${repo.rateLimitEnabled ? 'selected' : ''}>启用频率上限</option><option ${repo.rateLimitEnabled ? '' : 'selected'}>不限次数（高风险）</option></select><span class="muted small">每天最多</span><input class="input small" style="width:70px" value="${escapeHtml(repo.rateLimitCount)}" data-repo="${repoName}" data-field="rateLimitCount"><span class="muted small">次</span></div>
+              <div class="muted small" style="margin-top:8px">merged、更新时间和频率上限是三个独立维度；它们不是分支名 pattern，不能合理套用同一份黑白名单。分支名仍由上方黑白名单控制。</div>
+              <h4 style="margin-top:12px">删除结果测试状态</h4>
+              <div class="row wrap"><select style="max-width:130px" data-repo="${repoName}" data-field="testMerged">${optionTags(['已合并', '未合并'], repo.testMerged)}</select><input class="input small" style="width:80px" value="${escapeHtml(repo.testAge)}" data-repo="${repoName}" data-field="testAge"><span class="muted small">天未更新；今天已删</span><input class="input small" style="width:70px" value="${escapeHtml(repo.testUsedToday)}" data-repo="${repoName}" data-field="testUsedToday"><span class="muted small">次</span></div>
+            </div>
           </div>
         </div>
         <div class="row wrap" style="margin-top:12px"><input class="input" style="max-width:300px" value="${escapeHtml(repo.test)}" placeholder="输入测试分支" data-repo="${repoName}" data-field="test"><button class="btn primary" type="button" data-action="save" data-repo="${repoName}">保存 ${repoName} 规则</button><button class="btn ghost" type="button" data-action="reset" data-repo="${repoName}">重置</button><span data-save-status class="muted small"></span></div>
         <div data-preview style="margin-top:12px"></div>`;
       if (!repo.deleteEnabled) {
-        const deleteTable = section.querySelectorAll('table')[1];
-        $$('input,select,button', deleteTable).forEach((el) => { el.disabled = true; });
-        $$('input[data-field="merged"],input[data-field="age"],input[data-field="count"]', section).forEach((el) => { el.disabled = true; });
+        const dependent = section.querySelector('[data-delete-dependent]');
+        $$('input,select,button', dependent).forEach((el) => { el.disabled = true; });
       }
+      const ageInput = section.querySelector('input[data-field="ageDays"]');
+      if (ageInput) ageInput.disabled = !repo.deleteEnabled || repo.ageRule === '不限制更新时间';
+      const rateInput = section.querySelector('input[data-field="rateLimitCount"]');
+      if (rateInput) rateInput.disabled = !repo.deleteEnabled || !repo.rateLimitEnabled;
       renderPreview(repoName);
     }
 
@@ -538,6 +775,14 @@
         repo[el.dataset.key][Number(el.dataset.index)].enabled = !el.value.includes('禁用');
       } else if (el.dataset.field === 'deleteEnabled') {
         repo.deleteEnabled = !el.value.includes('禁用');
+        renderRepo(repoName);
+        return;
+      } else if (el.dataset.field === 'rateLimitEnabled') {
+        repo.rateLimitEnabled = !el.value.includes('不限');
+        renderRepo(repoName);
+        return;
+      } else if (el.dataset.field === 'ageRule') {
+        repo.ageRule = el.value;
         renderRepo(repoName);
         return;
       } else if (el.dataset.field) {
@@ -1100,6 +1345,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     initPartialApproval();
+    initRepoCapabilities();
     initBranchRules();
     initBootstrap();
     initAuthorizationCode();

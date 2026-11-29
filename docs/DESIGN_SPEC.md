@@ -32,8 +32,9 @@
 |---|---|---|
 | Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、最近事件均可点击 |
 | 生成授权码 | [authorization-code.html](../design/high-fidelity/authorization-code.html) | 一次性/短寿命/用途限制/撤销状态 |
-| Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 申请列表、风险详情、全部/部分/拒绝入口 |
-| 部分批准与能力授权 | [partial-approval.html](../design/high-fidelity/partial-approval.html) | 按 agent/仓库/能力/约束授权、受限分支删除、仓库管理能力、最终差异与实时联动 |
+| Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 申请列表、风险详情、agent 自述理由/必要性/边界、全部/部分/拒绝入口 |
+| 部分批准与能力授权 | [partial-approval.html](../design/high-fidelity/partial-approval.html) | 统一审批摘要、agent 申请说明、仓库管理能力、子配置入口与最终决定 |
+| 仓库能力子配置 | [repo-capabilities.html](../design/high-fidelity/repo-capabilities.html) | repo-a/repo-b/repo-c 独立能力矩阵、仓库间快速切换、申请理由/必要性/边界、PR 数量与 merge 门禁 |
 | 仓库创建与 main 保护 | [repository-bootstrap.html](../design/high-fidelity/repository-bootstrap.html) | 本地 git 创建远端仓库、初始推送、main 保护、链式依赖与失败状态 |
 | 分支黑白名单 | [branch-rules.html](../design/high-fidelity/branch-rules.html) | 可编辑写入/删除规则、启禁用、pattern 校验、自定义分支测试与有效结果预览 |
 | Audit | [audit-agent.html](../design/high-fidelity/audit-agent.html) | 审批视角审计、能力请求、重新授权入口、denied/token 元数据详情 |
@@ -79,8 +80,8 @@ Agent 审批模式只呈现一套统一问题：
 
 ### 4.2 Per-agent、per-resource、per-capability
 
-- 每个 agent 有独立策略上限；审批 application 只能缩小，不能扩大。
-- 同一 application 内不同仓库有独立能力矩阵，不能共用一组结果。
+- 每个 agent 有独立策略上限；审批 application 只能缩小，不能扩大。agent 层级策略中的仓库创建能力只表示“允许提出这类申请”的资格/上限，不是实际授权；每次 application 仍必须逐项批准具体数量、可见性、名称和 main 保护链。
+- 同一 application 内不同仓库有独立能力矩阵，不能共用一组结果。统一审批页只保留仓库摘要，具体矩阵放入仓库能力子配置页，避免页面过长并支持 repo 间直接切换。
 - 删除分支是独立能力，不因“能写分支”自动允许。
 - 创建/更新 PR 与 merge PR 是不同能力；agent 自动 merge 只以 CI 绿为门，没有 CI 则不允许。
 - 仓库管理能力也只属于当前 agent/application，不是全局配置。
@@ -89,10 +90,10 @@ Agent 审批模式只呈现一套统一问题：
 
 高保真示例包含：
 
-- `repo-a`：可读；只写 `agent/*`；只可删除已合并或 7 天未更新的 `agent/*` 短期分支；可开 PR；不可 merge。
+- `repo-a`：可读；只写 `agent/*`；删除候选仅限 `agent/*`，并且合并状态、未更新天数、每日次数等独立条件分别配置；可开 PR；不可 merge。
 - `repo-b`：整体拒绝。
 - `repo-c`：可读；只写 `agent/exp-*`；不可删分支；可开 PR；merge 仅在 CI 绿时允许，无 CI 禁止。
-- 仓库管理：最多创建 1 个私有仓库；只允许为本次创建的仓库应用安全 main 保护；删除仓库、解除保护、修改设置、管理协作者固定禁止。
+- 仓库管理：仓库创建数量与可见性可在受约束范围内配置；公开仓库必须显式确认；只允许为本次创建的仓库应用安全 main 保护；删除仓库、解除保护、修改设置、管理协作者固定禁止。
 
 这些是设计示例，不是最终 capability catalog。
 
@@ -100,17 +101,21 @@ Agent 审批模式只呈现一套统一问题：
 
 如果系统不能保证某项限制不被绕过，对应能力必须显示不可用或被拒绝，而不能用更宽权限代替。比如只授权删除 `agent/*` 短期分支时，系统不能同时给 agent 一个可删除任意普通分支的通用写凭据。
 
-### 4.5 分支规则、动态约束与 merge 验证
+### 4.5 仓库能力、分支规则、动态约束与 merge 验证
 
-新增两个专项页面：`repository-bootstrap.html` 覆盖本地 git 创建远端仓库、初始化 main、main 禁止直接 push/只能 PR、仓库名约束校验、链式步骤联动和部分失败状态；`branch-rules.html` 已改为每个仓库独立的编辑实体：repo-a 与 repo-c 分别维护自己的写入/删除黑白名单、删除附加条件、测试分支、有效结果预览和浏览器内保存状态；repo-b 因整体拒绝而只读。
+新增三个专项/子配置页面：`repo-capabilities.html`、`repository-bootstrap.html` 与 `branch-rules.html`。统一审批页只保留摘要和入口，不再把 repo-a/repo-b/repo-c 的完整能力矩阵纵向堆叠在同一个长页面中。
 
-- 分支写入/删除第一版采用可预测规则：默认拒绝；黑名单优先；白名单只在不命中黑名单时放行。支持精确名称、前缀和 glob pattern；复杂 ordered ACL 只放入高级模式后续评估。
+- `repo-capabilities.html` 是仓库能力子配置页：顶部可在 repo-a/repo-b/repo-c 间直接切换；每个仓库独立维护授权决定、能力矩阵、PR 数量、merge 门禁模拟和保存状态。agent 的申请理由、准备如何使用、必要性和边界情况必须与能力矩阵同屏可见，并标注为未验证自述。
+- `repository-bootstrap.html` 覆盖本地 git 创建远端仓库、初始化 main、main 禁止直接 push/只能 PR、仓库名/数量/可见性约束、公开仓库显式确认、链式步骤联动和部分失败状态。
+- `branch-rules.html` 保持每个仓库独立的编辑实体：repo-a 与 repo-c 分别维护自己的写入/删除黑白名单、删除条件、测试分支状态、有效结果预览和浏览器内保存状态；repo-b 因整体拒绝而只读。
+- 分支名写入/删除第一版采用可预测规则：默认拒绝；黑名单优先；白名单只在不命中黑名单时放行。支持精确名称、前缀和 glob pattern；复杂 ordered ACL 只放入高级模式后续评估。
+- merged、未更新天数和每日次数是三个独立删除条件维度，不是分支名 pattern，因此不能合理套用同一份分支黑白名单。高保真把它们拆成独立控件，并允许模拟测试分支的 merged 状态、未更新天数和当日已删除次数，实时显示条件不满足或达到频率上限。分支规则细节页中的删除开关只是约束镜像；若与仓库能力矩阵不一致，以更严格拒绝为准。
 - force push 不是普通写分支的隐含能力，默认固定禁止。
 - 授权决定变化必须联动约束：改为拒绝时约束禁用；扩大授权时旧确认失效并必须重新确认；规则冲突时展示有效分支预览。
 - PR 数量上限是可配置约束，不是固定为 3；过高数量需要额外确认。
 - merge PR 不能相信 agent 自述。broker 只做一道明确门禁：执行时重新验证 CI 为绿；没有 CI、CI 非绿或查询失败即拒绝 agent 自动 merge。review 质量、CI 覆盖是否充分不由 broker 保证。
 - 本地 git 项目创建 GitHub 仓库并保护 main 是常见场景：用户可见约束应明确 main 禁止直接 push、只能通过 PR。仓库创建数量默认受限但应可配置；可见性不得硬编码为只能私有，公开仓库可以作为受约束能力申请，但必须显式确认其公开暴露风险。既有仓库 protection 修改是更高风险能力，必须单独确认。
-- approval inbox 不直接拆成多个审批。它只进入统一权限配置页；仓库创建细节和分支规则是该统一审批的子配置页。子配置页保存后必须返回统一权限配置页，最终仍只产生一次授权决定。
+- approval inbox 不直接拆成多个审批。它只进入统一权限配置页；仓库能力、仓库创建细节和分支规则都是该统一审批的子配置页。子配置页保存后必须返回统一权限配置页，最终仍只产生一次授权决定。
 
 ### 4.6 高级模式边界
 
@@ -120,7 +125,7 @@ Agent 审批模式只呈现一套统一问题：
 
 ### 4.7 本地交互 demo 范围
 
-当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、申请批准/拒绝、能力授权联动、分支规则编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、agent 状态/rotation、token/grant revoke 和 reauth device flow 状态模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计。
+当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、申请批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、agent 状态/rotation、token/grant revoke 和 reauth device flow 状态模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计。
 
 ## 5. 与低保真基线的保持关系
 
@@ -134,7 +139,7 @@ Agent 审批模式只呈现一套统一问题：
 
 1. Approvals 默认页采用“左侧申请列表 + 右侧详情”的双栏桌面布局。
 2. 批量高风险申请使用顶部危险 banner + 风险排序。
-3. capability matrix 的行粒度是否合适：读取、写分支、force push、删分支、PR、merge、issues 是否足以覆盖第一版心智。
+3. 仓库能力子配置页的仓库切换方式和 capability matrix 行粒度是否合适：读取、写分支、force push、删分支、PR、merge、issues 是否足以覆盖第一版心智。
 4. 受限仓库管理能力的用户语言是否足够清楚，尤其是“创建仓库 + 只允许安全模板保护 main”的链式范围。
 5. 人工模式将 Token / Grants 合并为一个导航项。
 6. Dashboard 指标卡是否足够精简，是否需要增加“最近拒绝/最近 reauth”。
