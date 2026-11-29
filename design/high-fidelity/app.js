@@ -10,6 +10,7 @@
   const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const BRANCH_STORAGE_KEY = 'gtbDemoBranchRules';
   const BOOTSTRAP_STORAGE_KEY = 'gtbDemoBootstrapConfig';
+  const CREDENTIAL_SETUP_KEY = 'gtbDemoCredentialSetup';
 
   const REPO_CAP_STORAGE_KEY = 'gtbDemoRepoCapabilities';
   const REPO_CAP_DEFAULTS = {
@@ -1045,10 +1046,273 @@
     apply();
   }
 
+  function defaultCredentialSetupState() {
+    return {
+      host: 'github.com',
+      appName: 'gh-token-broker-dev',
+      clientId: '',
+      authorizedUser: '',
+      appConfigured: false,
+      clientSecretConfigured: false,
+      masterKeyInitialized: false,
+      keyVersion: 0,
+      sqlitePath: '%LOCALAPPDATA%/GHTokenBroker/broker.db',
+      targetName: 'GHTokenBroker/master-key',
+      refreshTokenStored: false,
+      parentTokenCached: false,
+      flowState: 'not_started'
+    };
+  }
+
+  function loadCredentialSetupState() {
+    const base = defaultCredentialSetupState();
+    try {
+      return Object.assign(base, JSON.parse(sessionStorage.getItem(CREDENTIAL_SETUP_KEY) || '{}'));
+    } catch (_) {
+      return base;
+    }
+  }
+
+  function persistCredentialSetupState(state) {
+    try {
+      sessionStorage.setItem(CREDENTIAL_SETUP_KEY, JSON.stringify(state));
+    } catch (_) { /* demo can continue without session storage */ }
+  }
+
+  function setChip(el, label, kind) {
+    if (!el) return;
+    el.textContent = label;
+    el.className = kind ? `chip ${kind}` : 'chip';
+  }
+
+  function initCredentialSettings() {
+    if (!location.pathname.endsWith('settings-manual.html')) return;
+    if (!$('[data-credential-settings]')) return;
+    const state = loadCredentialSetupState();
+    const hostInput = $('[data-cred-host]');
+    const appNameInput = $('[data-cred-app-name]');
+    const clientIdInput = $('[data-cred-client-id]');
+    const secretInput = $('[data-cred-client-secret]');
+    const sqlitePathInput = $('[data-key-sqlite-path]');
+    const targetInput = $('[data-key-target]');
+    const saveBtn = $('[data-cred-save]');
+    const startFlowBtn = $('[data-cred-start-flow]');
+    const initKeyBtn = $('[data-key-init]');
+    const testKeyBtn = $('[data-key-test]');
+    const rotateKeyBtn = $('[data-key-rotate]');
+    const flowPanel = $('[data-flow-panel]');
+    const flowCompleteBtn = $('[data-flow-complete]');
+    const flowCancelBtn = $('[data-flow-cancel]');
+    const credMessage = $('[data-cred-message]');
+    const keyMessage = $('[data-key-message]');
+    let saveArmed = false;
+    let initArmed = false;
+    let rotateArmed = false;
+
+    if (hostInput) hostInput.value = state.host;
+    if (appNameInput) appNameInput.value = state.appName;
+    if (clientIdInput) clientIdInput.value = state.clientId;
+    if (sqlitePathInput) sqlitePathInput.value = state.sqlitePath;
+    if (targetInput) targetInput.value = state.targetName;
+
+    function note(el, message, danger = false) {
+      if (!el) return;
+      el.textContent = message;
+      el.classList.toggle('danger-note', danger);
+    }
+
+    let credentialDirty = false;
+
+    function render() {
+      setChip($('[data-key-status]'), state.masterKeyInitialized ? 'configured' : 'missing', state.masterKeyInitialized ? 'ok' : 'danger');
+      setChip($('[data-key-version]'), state.masterKeyInitialized ? `v${state.keyVersion}` : '—', state.masterKeyInitialized ? 'ok' : '');
+      setChip($('[data-chain-app]'), state.appConfigured ? (credentialDirty ? '已配置 · 有未保存修改' : '已配置') : '未配置', state.appConfigured ? (credentialDirty ? 'warn' : 'ok') : 'danger');
+      setChip($('[data-chain-user]'), state.authorizedUser || '未授权', state.authorizedUser ? 'ok' : 'warn');
+      setChip($('[data-chain-secret]'), state.clientSecretConfigured ? 'secret ref configured' : '缺失', state.clientSecretConfigured ? 'ok' : 'danger');
+      setChip($('[data-chain-master]'), state.masterKeyInitialized ? `可用 · key v${state.keyVersion}` : '不可用', state.masterKeyInitialized ? 'ok' : 'danger');
+      setChip($('[data-chain-refresh]'), state.refreshTokenStored ? `加密保存 · ${state.authorizedUser || 'authorized'}` : (state.flowState === 'reauth_required' ? 'reauth_required' : '未授权'), state.refreshTokenStored ? 'ok' : 'warn');
+      setChip($('[data-chain-parent]'), state.parentTokenCached ? '内存缓存可用' : '不可用', state.parentTokenCached ? 'ok' : 'danger');
+      const scopedReady = state.masterKeyInitialized && state.appConfigured && state.clientSecretConfigured && state.refreshTokenStored && state.parentTokenCached;
+      setChip($('[data-chain-scoped]'), scopedReady ? '可用（demo）' : '不可用', scopedReady ? 'ok' : 'danger');
+      if (startFlowBtn) startFlowBtn.disabled = !(state.masterKeyInitialized && state.appConfigured && state.clientSecretConfigured);
+      if (initKeyBtn) initKeyBtn.disabled = state.masterKeyInitialized;
+      if (rotateKeyBtn) rotateKeyBtn.disabled = !state.masterKeyInitialized;
+      if (sqlitePathInput) sqlitePathInput.disabled = state.masterKeyInitialized;
+      if (targetInput) targetInput.disabled = state.masterKeyInitialized;
+      if (flowPanel) flowPanel.style.display = state.flowState === 'waiting_user' ? 'block' : 'none';
+    }
+
+    function keyConfigError() {
+      const sqlitePath = sqlitePathInput ? sqlitePathInput.value.trim() : '';
+      const targetName = targetInput ? targetInput.value.trim() : '';
+      if (!sqlitePath || !targetName) return '不能初始化：SQLite path 和 WCM target name 都不能为空。';
+      if (!targetName.startsWith('GHTokenBroker/')) return '不能初始化：demo 约束要求 WCM target name 使用 GHTokenBroker/ 前缀，避免写入任意凭据目标。';
+      return '';
+    }
+
+    function credentialConfigError() {
+      const host = hostInput ? hostInput.value.trim() : '';
+      const appName = appNameInput ? appNameInput.value.trim() : '';
+      const clientId = clientIdInput ? clientIdInput.value.trim() : '';
+      const secret = secretInput ? secretInput.value.trim() : '';
+      if (!host || /\s/.test(host) || host.includes('/')) return '不能保存：host 必须是 github.com 或 GitHub Enterprise 主机名，不能包含路径或空白字符。';
+      if (!appName) return '不能保存：App 名称不能为空。';
+      if (!clientId || clientId.length < 8) return '不能保存：client_id 缺失或过短。';
+      if (!secret) return '不能保存：完整 scoped token demo 需要 write-only client secret。';
+      if (/^(ghp|gho|ghu|ghs|ghr)_/.test(secret) || secret.startsWith('github_pat_')) return '不能保存：输入值看起来像 GitHub token/PAT，不是 GitHub App client secret。这里不提供 token 粘贴入口。';
+      if (secret.length < 8) return '不能保存：client secret 演示值过短。';
+      return '';
+    }
+
+    [hostInput, appNameInput, clientIdInput, secretInput].filter(Boolean).forEach((input) => {
+      input.addEventListener('input', () => {
+        credentialDirty = true;
+        if (saveArmed) {
+          saveArmed = false;
+          note(credMessage, '凭据配置已变化，之前的确认已失效；请重新检查后再确认保存。', true);
+        }
+        if (saveBtn) saveBtn.textContent = '保存凭据配置（有未保存修改）';
+        render();
+      });
+    });
+
+    [sqlitePathInput, targetInput].filter(Boolean).forEach((input) => {
+      input.addEventListener('input', () => {
+        if (!initArmed) return;
+        initArmed = false;
+        if (initKeyBtn) initKeyBtn.textContent = '初始化/生成 master key';
+        note(keyMessage, 'secret store 配置已变化，之前的初始化确认已失效；请重新确认。', true);
+      });
+    });
+
+    if (initKeyBtn) initKeyBtn.addEventListener('click', () => {
+      const error = keyConfigError();
+      if (error) {
+        note(keyMessage, error, true);
+        return;
+      }
+      if (!initArmed) {
+        initArmed = true;
+        initKeyBtn.textContent = '再次确认生成 master key';
+        note(keyMessage, '初始化会在真实实现中生成随机 master key 并写入当前用户 Windows Credential Manager。再次点击确认 demo 初始化。', true);
+        return;
+      }
+      state.masterKeyInitialized = true;
+      state.keyVersion = Math.max(1, state.keyVersion || 1);
+      state.sqlitePath = sqlitePathInput.value.trim();
+      state.targetName = targetInput.value.trim();
+      persistCredentialSetupState(state);
+      initArmed = false;
+      initKeyBtn.textContent = '初始化/生成 master key';
+      note(keyMessage, '已在浏览器内 demo 初始化 master key：key 值不可见，只能看到 key version 和配置状态。');
+      render();
+    });
+
+    if (testKeyBtn) testKeyBtn.addEventListener('click', () => {
+      if (!state.masterKeyInitialized) {
+        note(keyMessage, '测试失败：master key missing，secret store 不可用；client secret/refresh token 读写必须失败关闭。', true);
+        return;
+      }
+      note(keyMessage, `测试成功（demo）：可以使用 WCM 中的 master key v${state.keyVersion} 解密 SQLite secret payload。未显示任何秘密。`);
+    });
+
+    if (rotateKeyBtn) rotateKeyBtn.addEventListener('click', () => {
+      if (!state.masterKeyInitialized) {
+        note(keyMessage, '不能轮换：master key 尚未初始化。', true);
+        return;
+      }
+      if (!rotateArmed) {
+        rotateArmed = true;
+        rotateKeyBtn.textContent = '再次确认轮换 master key';
+        note(keyMessage, 'master key rotation 会重加密 SQLite secret payload；再次点击才会执行 demo rotation。', true);
+        return;
+      }
+      state.keyVersion += 1;
+      persistCredentialSetupState(state);
+      rotateArmed = false;
+      rotateKeyBtn.textContent = '轮换 master key';
+      note(keyMessage, `已在浏览器内 demo 轮换到 key v${state.keyVersion}；真实实现必须在事务内重加密并处理失败恢复。`);
+      render();
+    });
+
+    if (saveBtn) saveBtn.addEventListener('click', () => {
+      if (!state.masterKeyInitialized) {
+        note(credMessage, '不能保存：master key/secret store 不可用。必须先初始化 master key；不能把 client secret 写入普通配置。', true);
+        return;
+      }
+      const error = credentialConfigError();
+      if (error) {
+        note(credMessage, error, true);
+        return;
+      }
+      if (!saveArmed) {
+        saveArmed = true;
+        saveBtn.textContent = '再次确认写入加密 secret store';
+        note(credMessage, '保存 client secret 属于秘密材料写入。再次点击确认；demo 不会保存或回显该值。', true);
+        return;
+      }
+      const nextHost = hostInput.value.trim();
+      const nextClientId = clientIdInput.value.trim();
+      const sameApp = state.host === nextHost && state.clientId === nextClientId;
+      state.host = nextHost;
+      state.appName = appNameInput.value.trim();
+      state.clientId = nextClientId;
+      state.appConfigured = true;
+      state.clientSecretConfigured = true;
+      if (!sameApp) {
+        state.authorizedUser = '';
+        state.refreshTokenStored = false;
+        state.parentTokenCached = false;
+        state.flowState = 'not_started';
+      }
+      if (secretInput) secretInput.value = '';
+      persistCredentialSetupState(state);
+      saveArmed = false;
+      credentialDirty = false;
+      saveBtn.textContent = '保存凭据配置';
+      note(credMessage, '已在浏览器内 demo 保存 GitHub App metadata，并生成 client secret ref。秘密值已清除且不会回显；下一步可以显式启动 device flow。');
+      render();
+    });
+
+    if (startFlowBtn) startFlowBtn.addEventListener('click', () => {
+      if (!(state.masterKeyInitialized && state.appConfigured && state.clientSecretConfigured)) {
+        note(credMessage, '不能启动 device flow：GitHub App metadata、client secret ref 或 master key/secret store 尚未就绪。', true);
+        return;
+      }
+      state.flowState = 'waiting_user';
+      persistCredentialSetupState(state);
+      note(credMessage, 'device flow 已启动（demo）：请在 GitHub 页面完成授权；broker 只接收授权结果，不要求 GitHub 密码或手动粘贴 token。');
+      render();
+    });
+
+    if (flowCompleteBtn) flowCompleteBtn.addEventListener('click', () => {
+      state.flowState = 'authorized';
+      state.authorizedUser = 'octo';
+      state.refreshTokenStored = true;
+      state.parentTokenCached = true;
+      persistCredentialSetupState(state);
+      note(credMessage, '授权完成（demo）：refresh token 已加密保存，parent access token 只在 broker 内存缓存；现在可以生成 scoped child token。');
+      render();
+    });
+
+    if (flowCancelBtn) flowCancelBtn.addEventListener('click', () => {
+      state.flowState = 'reauth_required';
+      state.authorizedUser = '';
+      state.refreshTokenStored = false;
+      state.parentTokenCached = false;
+      persistCredentialSetupState(state);
+      note(credMessage, '授权未完成：refresh token 不可用，后续 scoped token/grant/helper 请求必须失败关闭并进入 reauth_required。', true);
+      render();
+    });
+
+    render();
+  }
+
   function initSettingsPages() {
     const isAgent = location.pathname.endsWith('settings-agent.html');
     const isManual = location.pathname.endsWith('settings-manual.html');
     if (!isAgent && !isManual) return;
+    if (isManual) initCredentialSettings();
     $$('select').forEach((select) => select.addEventListener('change', () => {
       const save = linkByText(isAgent ? '保存设置' : '保存本地设置');
       if (save) save.textContent = isAgent ? '保存设置（有未保存修改）' : '保存本地设置（有未保存修改）';
@@ -1082,11 +1346,17 @@
       event.preventDefault();
       const clientId = inputs[0]?.value.trim() || '';
       const secretRef = inputs[1]?.value.trim() || '';
-      if (!clientId || !secretRef || clientId === 'Client ID' || secretRef.includes('不是 secret 明文')) {
-        showTarget('saved-app', '不能保存：请填写 client_id 和 secret ref；secret ref 只能是引用，不能是秘密明文。', true);
+      if (!clientId || clientId === 'Client ID') {
+        showTarget('saved-app', '不能保存：请填写 client_id。secret ref 是可选引用，不能填写秘密明文。', true);
         return;
       }
-      showTarget('saved-app', `已保存元数据到浏览器内 demo 状态：client_id=${clientId}，secret ref 已配置。未持久化。`);
+      if (secretRef && secretRef.includes('不是 secret 明文')) {
+        showTarget('saved-app', '不能保存：secret ref 只能是引用，不能是秘密明文。', true);
+        return;
+      }
+      showTarget('saved-app', secretRef
+        ? `已保存元数据到浏览器内 demo 状态：client_id=${clientId}，secret ref 已配置。未持久化。`
+        : `已保存元数据到浏览器内 demo 状态：client_id=${clientId}。尚未配置 client secret ref，scoped token 能力不可用；请到 Settings 完成凭据来源。`);
     });
     const detail = linkByText('详情');
     if (detail) detail.addEventListener('click', (event) => {

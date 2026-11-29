@@ -32,7 +32,7 @@
   <a class="card linkcard" href="agents.html"><h2>Agents</h2><p class="muted">Devin、Local CLI、Research Bot 等独立 credential、策略上限和申请入口。</p><span class="chip warn">多 agent 示例</span></a>
   <a class="card linkcard" href="token-grants.html"><h2>Token / Grants</h2><p class="muted">按 agent、resource、capability 和约束查看 grant/token 生命周期。</p><span class="chip">执行凭据</span></a>
   <a class="card linkcard" href="audit-manual.html"><h2>Audit</h2><p class="muted">完整审计筛选、导出与排障入口。</p><span class="chip">排障</span></a>
-  <a class="card linkcard" href="settings-manual.html"><h2>Settings</h2><p class="muted">本地服务、安全默认值和高风险策略上限。</p><span class="chip">高级设置</span></a>
+  <a class="card linkcard" href="settings-manual.html"><h2>Settings</h2><p class="muted">凭据来源、数据库加密 secret store、本地服务和高风险默认值。</p><span class="chip">高级设置</span></a>
 </div>
 <div class="card" style="margin-top:16px"><h2>与审批模式的同一条链路</h2><table class="table"><tr><th>阶段</th><th>用户可见事实</th><th>人工模式补充</th></tr><tr><td>application</td><td>agent 对哪些资源，在什么约束下，能做什么</td><td>application id、agent 自述、机器可读 diff</td></tr><tr><td>approval decision</td><td>批准/拒绝/自定义子集</td><td>策略上限是否允许该申请、是否触发高风险确认</td></tr><tr><td>grant/token</td><td>一次性、短寿命、只能在被批准范围内使用</td><td>hash prefix、redeem 状态、expiry、revoke 语义</td></tr><tr><td>execution</td><td>能力不可绕过；无法满足则失败关闭</td><td>scoped token / broker executor / protection/ruleset 依赖映射</td></tr><tr><td>audit</td><td>谁批准了什么</td><td>correlation id、错误码、脱敏 metadata、导出</td></tr></table></div>
 <div class="banner danger" style="margin-top:16px">秘密值永不显示；人工模式可以展示实现映射，但不得把 agent-wide 仓库创建或 main 保护误解为实际授权。</div>
