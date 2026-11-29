@@ -134,9 +134,9 @@
     name: 'agent-exp-new-project',
     visibility: '私有',
     publicConfirmed: false,
-    createDecision: '允许',
-    initializeDecision: '允许',
-    protectDecision: '允许'
+    createDecision: '拒绝',
+    initializeDecision: '拒绝',
+    protectDecision: '拒绝'
   };
 
   function loadBootstrapConfig() {
@@ -361,7 +361,7 @@
         const meta = repoDecisionMeta(caps);
         const active = repoName === current;
         return `<button class="btn ${active ? 'primary' : ''}" type="button" data-repo-tab="${repoName}">octo/${repoName} · ${meta.label}${caps.saved ? '' : ' · 未保存'}</button>`;
-      }).join('');
+      }).join('') + '<button class="btn danger" type="button" data-new-repo-jump>octo/new-repo-1 · 待创建资源</button>';
     }
 
     function updateValidationNote() {
@@ -467,6 +467,11 @@
     }
 
     tabs.addEventListener('click', (event) => {
+      const jump = event.target.closest('[data-new-repo-jump]');
+      if (jump) {
+        document.getElementById('new-repository-resources')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
       const btn = event.target.closest('[data-repo-tab]');
       if (!btn) return;
       current = btn.dataset.repoTab;
@@ -1215,7 +1220,7 @@
     rows.slice(0, 3).forEach((tr, index) => {
       const cell = tr.cells[1];
       const select = document.createElement('select');
-      select.innerHTML = '<option selected>允许</option><option>拒绝</option>';
+      select.innerHTML = '<option>允许</option><option selected>拒绝</option>';
       select.dataset.step = String(index);
       cell.textContent = '';
       cell.appendChild(select);
@@ -1276,13 +1281,14 @@
         if (!isPublic) publicConfirm.checked = false;
       }
       const invalidConfig = Boolean(invalidName || publicMissing);
-      controls[0].disabled = invalidConfig;
-      const createDenied = controls[0].value.includes('拒绝') || invalidConfig;
-      controls[1].disabled = createDenied;
-      controls[2].disabled = createDenied;
+      controls[0].disabled = false;
+      const createDenied = controls[0].value.includes('拒绝');
+      const chainUnavailable = invalidConfig || createDenied;
+      controls[1].disabled = chainUnavailable;
+      controls[2].disabled = chainUnavailable;
       const highRisk = isPublic;
       result.className = invalidConfig || createDenied || controls[2].value.includes('拒绝') || highRisk ? 'target-note danger-note' : 'target-note';
-      if (invalidName) result.textContent = '仓库名不符合约束：创建仓库授权被禁用，后续步骤也不可用。';
+      if (invalidName) result.textContent = '仓库名不符合约束：不能批准创建，后续初始化推送和 protection 步骤也不可用。';
       else if (publicMissing) result.textContent = '公开仓库会公开暴露内容：必须勾选“明确允许创建公开仓库”后才能继续。';
       else if (createDenied) result.textContent = '创建仓库被拒绝后，后续初始化推送和 protection 步骤均不可用。';
       else if (controls[2].value.includes('拒绝')) result.textContent = '高风险：拒绝保护 main 时，仓库不应被视为安全就绪；后续写 main 能力必须不可用。';
