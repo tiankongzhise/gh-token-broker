@@ -8,6 +8,9 @@
   const text = (el) => (el && el.textContent ? el.textContent : '').trim();
   const isDeniedValue = (value) => value === '拒绝' || value === '禁止';
   const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const BRANCH_STORAGE_KEY = 'gtbDemoBranchRules';
+  const BOOTSTRAP_STORAGE_KEY = 'gtbDemoBootstrapConfig';
+  const BOOTSTRAP_DECISIONS_KEY = 'gtbDemoBootstrapDecisions';
 
   function rowByLabel(root, label) {
     return $$('tr', root).find((tr) => text(tr.cells && tr.cells[0]).includes(label));
@@ -213,6 +216,9 @@
           note.className = 'target-note';
           note.textContent = '当前链式授权一致：创建仓库后必须为本次创建的仓库保护 main。';
         }
+        try {
+          sessionStorage.setItem(BOOTSTRAP_DECISIONS_KEY, JSON.stringify({ createDecision: createSel.value, protectDecision: protectSel.value }));
+        } catch (_) { /* local demo can continue without session storage */ }
       }
       section.addEventListener('change', update);
       update();
@@ -252,6 +258,51 @@
       update();
     }
 
+    function applySavedSubconfigs() {
+      const management = document.getElementById('repository-management');
+      if (management) {
+        let bootstrap = null;
+        try { bootstrap = JSON.parse(sessionStorage.getItem(BOOTSTRAP_STORAGE_KEY) || 'null'); } catch (_) { bootstrap = null; }
+        if (bootstrap) {
+          const createRow = rowByLabel(management, '创建仓库');
+          const protectRow = rowByLabel(management, '为新仓库保护 main');
+          const count = Number.isInteger(bootstrap.count) && bootstrap.count > 0 ? bootstrap.count : 1;
+          const visibility = bootstrap.visibility === '公开' ? '公开（已显式确认）' : '私有';
+          if (createRow) {
+            createRow.cells[2].textContent = `最多 ${count} 个；${visibility}；名称需符合 agent-exp-*`;
+            const select = createRow.cells[3].querySelector('select');
+            if (select) select.value = bootstrap.createDecision && bootstrap.createDecision.includes('拒绝') ? '拒绝' : '允许';
+          }
+          if (protectRow) {
+            const select = protectRow.cells[3].querySelector('select');
+            if (select) select.value = bootstrap.protectDecision && bootstrap.protectDecision.includes('拒绝') ? '拒绝' : '允许';
+          }
+          const status = management.querySelector('[data-bootstrap-status]');
+          if (status) status.textContent = `已从子配置页载入：${visibility}，最多 ${count} 个，仓库名 ${bootstrap.name || '(未填写)'}。保存仍只在浏览器内 demo 生效。`;
+          const overview = document.querySelector('[data-bootstrap-overview]');
+          if (overview) overview.textContent = `最多 ${count} 个；${visibility}；main 禁止直接 push，只能 PR`;
+        }
+      }
+      const branchCard = document.getElementById('branch-rules');
+      if (branchCard) {
+        let branchState = null;
+        try { branchState = JSON.parse(sessionStorage.getItem(BRANCH_STORAGE_KEY) || 'null'); } catch (_) { branchState = null; }
+        if (branchState && (branchState['repo-a'] || branchState['repo-c'])) {
+          let note = branchCard.querySelector('[data-branch-import]');
+          if (!note) {
+            note = document.createElement('div');
+            note.dataset.branchImport = '1';
+            note.className = 'target-note';
+            note.style.display = 'block';
+            branchCard.appendChild(note);
+          }
+          const repos = ['repo-a', 'repo-c'].filter((repoName) => branchState[repoName]).join('、');
+          note.textContent = `已从分支规则子配置页载入 ${repos} 的浏览器内 demo 配置；最终授权仍需在本页统一确认。`;
+        }
+      }
+    }
+
+    applySavedSubconfigs();
     initRepositoryManagement();
     initMergeGateSimulator();
 
@@ -333,7 +384,25 @@
       },
       'repo-b': { denied: true }
     };
-    const state = JSON.parse(JSON.stringify(initialState));
+    function freshState() {
+      const base = JSON.parse(JSON.stringify(initialState));
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(BRANCH_STORAGE_KEY) || '{}');
+        ['repo-a', 'repo-c'].forEach((repoName) => {
+          if (stored[repoName]) base[repoName] = Object.assign(base[repoName], stored[repoName]);
+        });
+      } catch (_) { /* invalid demo state is ignored */ }
+      return base;
+    }
+    const state = freshState();
+
+    function persistBranchState(repoName) {
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(BRANCH_STORAGE_KEY) || '{}');
+        stored[repoName] = state[repoName];
+        sessionStorage.setItem(BRANCH_STORAGE_KEY, JSON.stringify(stored));
+      } catch (_) { /* local demo can continue without session storage */ }
+    }
 
     function patternValidity(pattern) {
       if (!pattern.trim()) return 'empty';
@@ -497,6 +566,7 @@
       }
       if (btn.dataset.action === 'reset') {
         state[repoName] = JSON.parse(JSON.stringify(initialState[repoName]));
+        persistBranchState(repoName);
         renderRepo(repoName);
       }
       if (btn.dataset.action === 'save') {
@@ -508,12 +578,33 @@
           status.className = 'danger-text small';
         } else {
           repo.saved = true;
+          persistBranchState(repoName);
           renderPreview(repoName);
         }
       }
     });
 
     renderAll();
+
+    const saveReturn = document.querySelector('[data-branch-save-return]');
+    if (saveReturn) saveReturn.addEventListener('click', () => {
+      const invalid = ['repo-a', 'repo-c'].filter((repoName) => validationErrors(state[repoName]).length);
+      if (invalid.length) {
+        invalid.forEach((repoName) => {
+          const status = root.querySelector(`[data-repo-rules="${repoName}"] [data-save-status]`);
+          if (status) {
+            status.textContent = '存在非法规则，不能保存并返回。';
+            status.className = 'danger-text small';
+          }
+        });
+        return;
+      }
+      ['repo-a', 'repo-c'].forEach((repoName) => {
+        state[repoName].saved = true;
+        persistBranchState(repoName);
+      });
+      window.location.href = 'partial-approval.html#branch-rules';
+    });
   }
 
   function linkByText(label) {
@@ -868,7 +959,7 @@
 
   function initBootstrap() {
     if (!location.pathname.endsWith('repository-bootstrap.html')) return;
-    const table = $$('table').find((t) => text(t).includes('创建私有仓库'));
+    const table = $$('table').find((t) => text(t).includes('创建仓库（按批准可见性）'));
     if (!table || table.dataset.ready) return;
     table.dataset.ready = '1';
     const rows = $$('tr', table).slice(1);
@@ -876,7 +967,7 @@
     rows.slice(0, 3).forEach((tr, index) => {
       const cell = tr.cells[1];
       const select = document.createElement('select');
-      select.innerHTML = '<option selected>允许 1 次</option><option>拒绝</option>';
+      select.innerHTML = '<option selected>允许</option><option>拒绝</option>';
       select.dataset.step = String(index);
       cell.textContent = '';
       cell.appendChild(select);
@@ -888,30 +979,114 @@
     table.parentElement.appendChild(result);
     const repoName = document.querySelector('[data-repo-name]');
     const repoNameNote = repoName ? noteInCell(repoName.closest('td'), 'repo-name') : null;
+    const repoCount = document.querySelector('[data-repo-count]');
+    const visibility = document.querySelector('[data-repo-visibility]');
+    const publicConfirm = document.querySelector('[data-public-confirm]');
+    const save = document.querySelector('[data-bootstrap-save]');
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(BOOTSTRAP_STORAGE_KEY) || 'null');
+      if (saved) {
+        if (repoName && saved.name) repoName.value = saved.name;
+        if (repoCount && Number.isInteger(saved.count) && saved.count > 0) repoCount.value = String(saved.count);
+        if (visibility) visibility.value = saved.visibility === '公开' ? '公开（高风险，需确认）' : '私有';
+        if (publicConfirm) publicConfirm.checked = Boolean(saved.publicConfirmed);
+        [['createDecision', 0], ['initializeDecision', 1], ['protectDecision', 2]].forEach(([key, index]) => {
+          if (saved[key] && controls[index]) controls[index].value = saved[key].includes('拒绝') ? '拒绝' : '允许';
+        });
+      }
+      const decisions = JSON.parse(sessionStorage.getItem(BOOTSTRAP_DECISIONS_KEY) || 'null');
+      if (decisions) {
+        if (decisions.createDecision && controls[0]) controls[0].value = decisions.createDecision.includes('拒绝') ? '拒绝' : '允许';
+        if (decisions.protectDecision && controls[2]) controls[2].value = decisions.protectDecision.includes('拒绝') ? '拒绝' : '允许';
+      }
+    } catch (_) { /* invalid demo state is ignored */ }
     if (repoName) repoName.addEventListener('input', update);
+    if (repoCount) repoCount.addEventListener('input', update);
+    if (visibility) visibility.addEventListener('change', update);
+    if (publicConfirm) publicConfirm.addEventListener('change', update);
     const buttons = document.createElement('div');
     buttons.className = 'row wrap';
     buttons.style.marginTop = '10px';
     buttons.innerHTML = '<button class="btn" type="button" data-sim="success">模拟全部成功</button><button class="btn danger" type="button" data-sim="protect-fail">模拟 protection 失败</button><button class="btn danger" type="button" data-sim="direct-push">模拟直接 push main</button>';
     table.parentElement.appendChild(buttons);
 
+    function invalidNameNow() {
+      return repoName && !/^agent-exp-[a-z0-9][a-z0-9-]*$/.test(repoName.value.trim());
+    }
+
+    function invalidCountNow() {
+      if (!repoCount) return false;
+      const value = Number(repoCount.value);
+      return !Number.isInteger(value) || value < 1;
+    }
+
+    function isPublicNow() {
+      return visibility && visibility.value.includes('公开');
+    }
+
+    function publicUnconfirmedNow() {
+      return isPublicNow() && !(publicConfirm && publicConfirm.checked);
+    }
+
     function update() {
-      const invalidName = repoName && !/^agent-exp-[a-z0-9][a-z0-9-]*$/.test(repoName.value.trim());
+      const invalidName = invalidNameNow();
+      const invalidCount = invalidCountNow();
+      const isPublic = isPublicNow();
+      const publicMissing = publicUnconfirmedNow();
       if (repoName) {
-        repoName.classList.toggle('invalid', invalidName);
+        repoName.classList.toggle('invalid', Boolean(invalidName));
         repoNameNote.textContent = invalidName ? '仓库名不符合批准的 agent-exp-* 约束，不能继续授权。' : '仓库名符合 agent-exp-* 命名约束。';
         repoNameNote.className = invalidName ? 'field-note danger-text small' : 'field-note muted small';
       }
-      controls[0].disabled = Boolean(invalidName);
-      const createDenied = controls[0].value.includes('拒绝') || invalidName;
+      if (repoCount) repoCount.classList.toggle('invalid', invalidCount);
+      if (publicConfirm) {
+        publicConfirm.disabled = !isPublic;
+        if (!isPublic) publicConfirm.checked = false;
+      }
+      const invalidConfig = Boolean(invalidName || invalidCount || publicMissing);
+      controls[0].disabled = invalidConfig;
+      const createDenied = controls[0].value.includes('拒绝') || invalidConfig;
       controls[1].disabled = createDenied;
       controls[2].disabled = createDenied;
-      result.className = invalidName || createDenied || controls[2].value.includes('拒绝') ? 'target-note danger-note' : 'target-note';
+      const highRisk = isPublic || (repoCount && Number(repoCount.value) > 1);
+      result.className = invalidConfig || createDenied || controls[2].value.includes('拒绝') || highRisk ? 'target-note danger-note' : 'target-note';
       if (invalidName) result.textContent = '仓库名不符合约束：创建仓库授权被禁用，后续步骤也不可用。';
+      else if (invalidCount) result.textContent = '数量上限必须是大于等于 1 的整数。';
+      else if (publicMissing) result.textContent = '公开仓库会公开暴露内容：必须勾选“明确允许创建公开仓库”后才能继续。';
       else if (createDenied) result.textContent = '创建仓库被拒绝后，后续初始化推送和 protection 步骤均不可用。';
       else if (controls[2].value.includes('拒绝')) result.textContent = '高风险：拒绝保护 main 时，仓库不应被视为安全就绪；后续写 main 能力必须不可用。';
+      else if (isPublic) result.textContent = '高风险配置：允许创建公开仓库。公开范围、数量和 main 保护会随统一审批一起确认。';
+      else if (repoCount && Number(repoCount.value) > 1) result.textContent = `数量上限为 ${repoCount.value}，高于默认 1 个；这会扩大 agent 可创建资源范围。`;
       else result.textContent = '当前链路允许：创建仓库 → 初始推送 → 应用 main 保护。';
     }
+
+    function validationMessage() {
+      if (controls[0].value.includes('拒绝')) return '';
+      if (invalidNameNow()) return '不能保存：仓库名不符合 agent-exp-* 约束。';
+      if (invalidCountNow()) return '不能保存：数量上限必须是大于等于 1 的整数。';
+      if (publicUnconfirmedNow()) return '不能保存：公开仓库必须显式确认。';
+      return '';
+    }
+
+    if (save) save.addEventListener('click', () => {
+      const message = validationMessage();
+      if (message) {
+        showTarget('bootstrap-save-error', message, true);
+        return;
+      }
+      const payload = {
+        name: repoName ? repoName.value.trim() : '',
+        count: repoCount ? Number(repoCount.value) : 1,
+        visibility: isPublicNow() ? '公开' : '私有',
+        publicConfirmed: Boolean(publicConfirm && publicConfirm.checked),
+        createDecision: controls[0].value,
+        initializeDecision: controls[1].value,
+        protectDecision: controls[2].value
+      };
+      try { sessionStorage.setItem(BOOTSTRAP_STORAGE_KEY, JSON.stringify(payload)); } catch (_) { /* demo can still navigate back */ }
+      window.location.href = 'partial-approval.html#repository-management';
+    });
+
     controls.forEach((control) => control.addEventListener('change', update));
     buttons.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-sim]');
