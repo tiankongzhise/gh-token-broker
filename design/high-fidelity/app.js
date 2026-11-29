@@ -1,4 +1,8 @@
 (function () {
+  window.__demoErrors = [];
+  window.addEventListener('error', (event) => {
+    window.__demoErrors.push(event.message || 'unknown error');
+  });
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const text = (el) => (el && el.textContent ? el.textContent : '').trim();
@@ -267,6 +271,24 @@
         confirmed.textContent = `确认结果预览：repo-a（${text(findOverviewCell('repo-a'))}）；repo-b（${text(findOverviewCell('repo-b'))}）；repo-c（${text(findOverviewCell('repo-c'))}）。本原型只更新浏览器内状态，不持久化。`;
       });
     }
+
+    const rejectAll = $$('a.btn').find((a) => text(a).includes('全部拒绝'));
+    const rejectNote = document.getElementById('reject-all');
+    if (rejectAll && rejectNote) {
+      rejectAll.addEventListener('click', (event) => {
+        event.preventDefault();
+        repos.forEach((repo) => {
+          const decision = document.getElementById(repo)?.querySelector('select');
+          if (decision) {
+            decision.value = '拒绝';
+            decision.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+        rejectNote.style.display = 'block';
+        rejectNote.classList.add('danger-note');
+        rejectNote.textContent = '已在浏览器内 demo 将全部仓库决定设为拒绝；仓库管理能力仍需单独确认，本状态未持久化。';
+      });
+    }
   }
 
   function escapeRegExp(value) {
@@ -277,129 +299,571 @@
     return new RegExp('^' + pattern.split('*').map(escapeRegExp).join('.*') + '$');
   }
 
-  function readRules(table) {
-    return $$('tr', table).map((tr) => {
-      if (text(tr.cells[0]).includes('附加条件')) return null;
-      const input = tr.querySelector('input[type="text"],input:not([type])');
-      if (!input) return null;
-      const status = tr.querySelector('select');
-      if (status && status.value.includes('禁用')) return null;
-      const type = text(tr.cells[0]).includes('黑') ? 'deny' : 'allow';
-      return { type, pattern: input.value.trim(), input };
-    }).filter(Boolean);
-  }
-
-  function validPattern(rule) {
-    if (!rule.pattern) return 'empty';
-    if (rule.pattern === '*' || rule.pattern.includes('**')) return 'too-broad';
-    return 'ok';
-  }
-
-  function decide(ref, rules) {
-    if (rules.some((r) => r.type === 'deny' && validPattern(r) === 'ok' && globToRegex(r.pattern).test(ref))) return 'deny-blacklist';
-    if (rules.some((r) => r.type === 'allow' && validPattern(r) === 'ok' && globToRegex(r.pattern).test(ref))) return 'allow';
-    return 'deny-default';
-  }
-
   function initBranchRules() {
     if (!location.pathname.endsWith('branch-rules.html')) return;
-    const writeCard = $$('h2').find((h) => text(h).includes('写入规则'))?.closest('.card');
-    const deleteCard = $$('h2').find((h) => text(h).includes('删除规则'))?.closest('.card');
-    const previewCard = $$('h2').find((h) => text(h).includes('有效结果预览'))?.closest('.card');
-    if (!writeCard || !deleteCard || !previewCard) return;
-    const writeTable = writeCard.querySelector('table');
-    const deleteTable = deleteCard.querySelector('table');
+    const root = document.getElementById('branch-rule-editors');
+    if (!root) return;
 
-    function decorate(table, kind) {
-      if (table.dataset.ready) return;
-      table.dataset.ready = '1';
-      const head = table.querySelector('tr');
-      if (head) head.insertAdjacentHTML('beforeend', '<th>操作</th>');
-      $$('tr', table).slice(1).forEach((tr) => {
-        const statusCell = tr.cells[tr.cells.length - 1];
-        if (statusCell && text(statusCell) === '启用' && tr.querySelector('input')) {
-          statusCell.innerHTML = '<select><option selected>启用</option><option>禁用</option></select>';
+    const initialState = {
+      'repo-a': {
+        denied: false,
+        deleteEnabled: true,
+        writeAllow: [{ pattern: 'agent/*', enabled: true }],
+        writeDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }],
+        deleteAllow: [{ pattern: 'agent/*', enabled: true }],
+        deleteDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }, { pattern: 'protected/*', enabled: true }],
+        merged: true,
+        age: '7',
+        count: '5',
+        test: 'agent/fix-1',
+        saved: false
+      },
+      'repo-c': {
+        denied: false,
+        deleteEnabled: false,
+        writeAllow: [{ pattern: 'agent/exp-*', enabled: true }],
+        writeDeny: [{ pattern: 'main', enabled: true }],
+        deleteAllow: [],
+        deleteDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }, { pattern: 'protected/*', enabled: true }],
+        merged: true,
+        age: '7',
+        count: '1',
+        test: 'agent/exp-demo',
+        saved: false
+      },
+      'repo-b': { denied: true }
+    };
+    const state = JSON.parse(JSON.stringify(initialState));
+
+    function patternValidity(pattern) {
+      if (!pattern.trim()) return 'empty';
+      if (pattern.trim() === '*' || pattern.includes('**')) return 'too-broad';
+      return 'ok';
+    }
+
+    function activeRules(rules) {
+      return rules.filter((rule) => rule.enabled && patternValidity(rule.pattern) === 'ok');
+    }
+
+    function decideWrite(ref, repo) {
+      if (activeRules(repo.writeDeny).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'deny-blacklist';
+      if (activeRules(repo.writeAllow).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'allow';
+      return 'deny-default';
+    }
+
+    function decideDelete(ref, repo) {
+      if (!repo.deleteEnabled) return 'capability-off';
+      if (activeRules(repo.deleteDeny).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'deny-blacklist';
+      if (activeRules(repo.deleteAllow).some((rule) => globToRegex(rule.pattern.trim()).test(ref))) return 'conditional';
+      return 'deny-default';
+    }
+
+    function validationErrors(repo) {
+      const errors = [];
+      const keys = [['writeAllow', '写入白名单'], ['writeDeny', '写入黑名单']];
+      if (repo.deleteEnabled) keys.push(['deleteAllow', '删除白名单'], ['deleteDeny', '删除黑名单']);
+      keys.forEach(([key, label]) => {
+        repo[key].forEach((rule) => {
+          if (patternValidity(rule.pattern) !== 'ok') errors.push(`${label}: ${rule.pattern || '(空)'}`);
+        });
+      });
+      if (repo.deleteEnabled) {
+        if (!/^\d+$/.test(repo.age) || Number(repo.age) < 1) errors.push('删除附加条件 age');
+        if (!/^\d+$/.test(repo.count) || Number(repo.count) < 1) errors.push('删除附加条件 count');
+      }
+      return errors;
+    }
+
+    function chipFor(result) {
+      if (result === 'allow') return '<span class="chip ok">允许</span>';
+      if (result === 'conditional') return '<span class="chip warn">规则允许，仍受删除条件限制</span>';
+      if (result === 'deny-blacklist') return '<span class="chip danger">黑名单拒绝</span>';
+      if (result === 'capability-off') return '<span class="chip danger">删除能力关闭</span>';
+      return '<span class="chip danger">默认拒绝</span>';
+    }
+
+    function ruleRows(repoName, kind, type) {
+      const key = `${kind}${type === 'allow' ? 'Allow' : 'Deny'}`;
+      return state[repoName][key].map((rule, index) => `<tr>
+        <td>${type === 'allow' ? '白名单' : '黑名单'}</td>
+        <td><input class="input small" value="${escapeHtml(rule.pattern)}" data-repo="${repoName}" data-key="${key}" data-index="${index}" data-field="pattern" placeholder="例如 agent/*"></td>
+        <td><select data-repo="${repoName}" data-key="${key}" data-index="${index}" data-field="enabled"><option ${rule.enabled ? 'selected' : ''}>启用</option><option ${rule.enabled ? '' : 'selected'}>禁用</option></select></td>
+        <td><button class="btn ghost smallbtn" type="button" data-action="remove-rule" data-repo="${repoName}" data-key="${key}" data-index="${index}">删除</button></td>
+      </tr>`).join('');
+    }
+
+    function renderPreview(repoName) {
+      const repo = state[repoName];
+      const section = root.querySelector(`[data-repo-rules="${repoName}"]`);
+      if (!section || repo.denied) return;
+      const refs = ['main', 'agent/fix-1', 'agent/main', 'release/1.0', 'docs/readme'];
+      if (repo.test.trim() && !refs.includes(repo.test.trim())) refs.push(repo.test.trim());
+      const rows = refs.map((ref) => `<tr><td>${escapeHtml(ref)}</td><td>${chipFor(decideWrite(ref, repo))}</td><td>${chipFor(decideDelete(ref, repo))}</td></tr>`).join('');
+      const errors = validationErrors(repo);
+      const condText = `${repo.merged ? 'merged 或 ' : ''}age≥${escapeHtml(repo.age)}d；count≤${escapeHtml(repo.count)}/day`;
+      const preview = section.querySelector('[data-preview]');
+      preview.innerHTML = `<table class="table"><tr><th>分支</th><th>写入</th><th>删除</th></tr>${rows}</table>
+        <div class="${errors.length ? 'target-note danger-note' : 'target-note'}" style="display:block">${errors.length ? `存在非法或过宽 pattern/条件：${errors.map(escapeHtml).join('、')}。保存会被阻止。` : `当前规则有效；删除附加条件：${condText}。`}</div>`;
+      const saveStatus = section.querySelector('[data-save-status]');
+      saveStatus.textContent = repo.saved ? '已保存到浏览器内 demo 状态；刷新页面会丢失。' : '有未保存修改。';
+      saveStatus.className = repo.saved ? 'muted small' : 'warn-text small';
+    }
+
+    function renderRepo(repoName) {
+      const repo = state[repoName];
+      const section = root.querySelector(`[data-repo-rules="${repoName}"]`);
+      if (!section || repo.denied) return;
+      section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip warn">独立编辑实体</span></div>
+        <div class="grid cols2">
+          <div>
+            <h3>写入规则</h3>
+            <table class="table"><tr><th>类型</th><th>pattern</th><th>状态</th><th>操作</th></tr>${ruleRows(repoName, 'write', 'allow')}${ruleRows(repoName, 'write', 'deny')}</table>
+            <div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-action="add-rule" data-repo="${repoName}" data-key="writeAllow">加写入白名单</button><button class="btn danger" type="button" data-action="add-rule" data-repo="${repoName}" data-key="writeDeny">加写入黑名单</button></div>
+            <div class="muted small" style="margin-top:8px">force push：<span class="chip danger">固定禁止</span></div>
+          </div>
+          <div>
+            <h3>删除规则</h3>
+            <div class="row" style="margin-bottom:8px"><span class="muted small">删除能力</span><select style="max-width:180px" data-repo="${repoName}" data-field="deleteEnabled"><option ${repo.deleteEnabled ? 'selected' : ''}>启用</option><option ${repo.deleteEnabled ? '' : 'selected'}>禁用</option></select></div>
+            <table class="table"><tr><th>类型</th><th>pattern</th><th>状态</th><th>操作</th></tr>${ruleRows(repoName, 'delete', 'allow')}${ruleRows(repoName, 'delete', 'deny')}</table>
+            <div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-action="add-rule" data-repo="${repoName}" data-key="deleteAllow" ${repo.deleteEnabled ? '' : 'disabled'}>加删除白名单</button><button class="btn danger" type="button" data-action="add-rule" data-repo="${repoName}" data-key="deleteDeny" ${repo.deleteEnabled ? '' : 'disabled'}>加删除黑名单</button></div>
+            <div style="margin-top:8px"><label><input type="checkbox" ${repo.merged ? 'checked' : ''} data-repo="${repoName}" data-field="merged"> 已合并</label> 或 <input class="input small" style="width:60px;display:inline-block" value="${escapeHtml(repo.age)}" data-repo="${repoName}" data-field="age"> 天未更新；最多 <input class="input small" style="width:60px;display:inline-block" value="${escapeHtml(repo.count)}" data-repo="${repoName}" data-field="count"> 次/天</div>
+          </div>
+        </div>
+        <div class="row wrap" style="margin-top:12px"><input class="input" style="max-width:300px" value="${escapeHtml(repo.test)}" placeholder="输入测试分支" data-repo="${repoName}" data-field="test"><button class="btn primary" type="button" data-action="save" data-repo="${repoName}">保存 ${repoName} 规则</button><button class="btn ghost" type="button" data-action="reset" data-repo="${repoName}">重置</button><span data-save-status class="muted small"></span></div>
+        <div data-preview style="margin-top:12px"></div>`;
+      if (!repo.deleteEnabled) {
+        const deleteTable = section.querySelectorAll('table')[1];
+        $$('input,select,button', deleteTable).forEach((el) => { el.disabled = true; });
+        $$('input[data-field="merged"],input[data-field="age"],input[data-field="count"]', section).forEach((el) => { el.disabled = true; });
+      }
+      renderPreview(repoName);
+    }
+
+    function renderAll() {
+      ['repo-a', 'repo-c'].forEach(renderRepo);
+    }
+
+    root.addEventListener('input', (event) => {
+      const el = event.target;
+      const repoName = el.dataset.repo;
+      if (!repoName || !state[repoName]) return;
+      const repo = state[repoName];
+      repo.saved = false;
+      if (el.dataset.key) {
+        repo[el.dataset.key][Number(el.dataset.index)][el.dataset.field] = el.value;
+      } else if (el.dataset.field) {
+        repo[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.value;
+      }
+      const status = document.querySelector(`[data-repo-rules="${repoName}"] [data-save-status]`);
+      if (status) status.textContent = '未保存（仅本地 demo）';
+      renderPreview(repoName);
+    });
+
+    root.addEventListener('change', (event) => {
+      const el = event.target;
+      const repoName = el.dataset.repo;
+      if (!repoName || !state[repoName]) return;
+      const repo = state[repoName];
+      repo.saved = false;
+      if (el.dataset.key) {
+        repo[el.dataset.key][Number(el.dataset.index)].enabled = !el.value.includes('禁用');
+      } else if (el.dataset.field === 'deleteEnabled') {
+        repo.deleteEnabled = !el.value.includes('禁用');
+        renderRepo(repoName);
+        return;
+      } else if (el.dataset.field) {
+        repo[el.dataset.field] = el.type === 'checkbox' ? el.checked : el.value;
+      }
+      const status = document.querySelector(`[data-repo-rules="${repoName}"] [data-save-status]`);
+      if (status) status.textContent = '未保存（仅本地 demo）';
+      renderPreview(repoName);
+    });
+
+    root.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-action]');
+      if (!btn) return;
+      const repoName = btn.dataset.repo;
+      const repo = state[repoName];
+      if (!repo) return;
+      if (btn.dataset.action === 'add-rule') {
+        repo[btn.dataset.key].push({ pattern: '', enabled: true });
+        repo.saved = false;
+        renderRepo(repoName);
+      }
+      if (btn.dataset.action === 'remove-rule') {
+        repo[btn.dataset.key].splice(Number(btn.dataset.index), 1);
+        repo.saved = false;
+        renderRepo(repoName);
+      }
+      if (btn.dataset.action === 'reset') {
+        state[repoName] = JSON.parse(JSON.stringify(initialState[repoName]));
+        renderRepo(repoName);
+      }
+      if (btn.dataset.action === 'save') {
+        const errors = validationErrors(repo);
+        const status = root.querySelector(`[data-repo-rules="${repoName}"] [data-save-status]`);
+        if (errors.length) {
+          repo.saved = false;
+          status.textContent = `保存被阻止：${errors.map(escapeHtml).join('、')}`;
+          status.className = 'danger-text small';
+        } else {
+          repo.saved = true;
+          renderPreview(repoName);
         }
-        const td = document.createElement('td');
-        td.innerHTML = '<button class="btn ghost smallbtn" type="button">删除规则</button>';
-        tr.appendChild(td);
-      });
-      const wrap = document.createElement('div');
-      wrap.className = 'row wrap';
-      wrap.style.marginTop = '10px';
-      wrap.innerHTML = `<button class="btn" type="button" data-add="allow" data-kind="${kind}">加白名单</button><button class="btn danger" type="button" data-add="deny" data-kind="${kind}">加黑名单</button>`;
-      table.parentElement.appendChild(wrap);
-    }
-
-    function addRule(table, type) {
-      const tr = document.createElement('tr');
-      const label = type === 'allow' ? '白名单' : '黑名单';
-      const effect = type === 'allow' ? '允许' : '永远拒绝';
-      const status = '<select><option selected>启用</option><option>禁用</option></select>';
-      const action = '<button class="btn ghost smallbtn" type="button">删除规则</button>';
-      const wide = table.querySelector('tr').cells.length >= 5;
-      tr.innerHTML = wide
-        ? `<td>${label}</td><td><input class="input small" value="" placeholder="例如 agent/*"></td><td>${effect}</td><td>${status}</td><td>${action}</td>`
-        : `<td>${label}</td><td><input class="input small" value="" placeholder="例如 agent/*"></td><td>${status}</td><td>${action}</td>`;
-      table.appendChild(tr);
-      update();
-    }
-
-    function update() {
-      const writeRules = readRules(writeTable);
-      const deleteRules = readRules(deleteTable);
-      const invalid = [];
-      writeRules.concat(deleteRules).forEach((rule) => {
-        const validity = validPattern(rule);
-        rule.input.classList.toggle('invalid', validity !== 'ok');
-        if (validity !== 'ok') invalid.push(rule.pattern || '(空)');
-      });
-      const mergedCond = document.querySelector('[data-delete-cond="merged"]');
-      const ageCond = document.querySelector('[data-delete-cond="age"]');
-      const countCond = document.querySelector('[data-delete-cond="count"]');
-      const age = ageCond ? ageCond.value.trim() : '7';
-      const count = countCond ? countCond.value.trim() : '5';
-      const conditionsValid = /^\d+$/.test(age) && Number(age) >= 1 && /^\d+$/.test(count) && Number(count) >= 1;
-      if (!conditionsValid) invalid.push('删除附加条件');
-      const condText = `${mergedCond && mergedCond.checked ? 'merged 或 ' : ''}age≥${age}d；count≤${count}/day`;
-      const tester = document.getElementById('custom-branch-test');
-      const customRef = tester && tester.value.trim() ? tester.value.trim() : null;
-      const refs = ['main', 'agent/fix-1', 'agent/main', 'release/1.0', 'docs/readme'].concat(customRef ? [customRef] : []);
-      const label = (x) => x === 'allow' ? '<span class="chip ok">允许</span>' : x === 'deny-blacklist' ? '<span class="chip danger">黑名单拒绝</span>' : '<span class="chip danger">默认拒绝</span>';
-      const deleteLabel = (x) => x === 'allow' ? `<span class="chip warn">规则允许，仍受 ${escapeHtml(condText)} 限制</span>` : label(x);
-      const rows = refs.map((ref) => `<tr><td>${escapeHtml(ref)}</td><td>${label(decide(ref, writeRules))}</td><td>${deleteLabel(decide(ref, deleteRules))}</td></tr>`).join('');
-      previewCard.innerHTML = `<h2>有效结果预览与异常</h2><div class="muted small">根据当前输入实时计算：默认拒绝，黑名单优先。</div><table class="table" style="margin-top:10px"><tr><th>分支</th><th>写入</th><th>删除</th></tr>${rows}</table><div class="${invalid.length ? 'target-note danger-note' : 'target-note'}" style="display:block">${invalid.length ? `存在非法或过宽 pattern/条件：${invalid.map(escapeHtml).join('、')}。真实 UI 应阻止保存。` : '当前 pattern 基本有效；仍需后端/server-side 二次校验。'}</div>`;
-    }
-
-    decorate(writeTable, 'write');
-    decorate(deleteTable, 'delete');
-    if (!document.getElementById('custom-branch-test')) {
-      const testWrap = document.createElement('div');
-      testWrap.className = 'card';
-      testWrap.style.marginTop = '16px';
-      testWrap.innerHTML = '<h2>自定义分支测试</h2><input id="custom-branch-test" class="input" placeholder="输入分支名，例如 agent/test-123"><div class="muted small" style="margin-top:6px">输入后会加入下方有效结果预览。</div>';
-      previewCard.parentElement.insertBefore(testWrap, previewCard);
-    }
-    document.addEventListener('input', (event) => {
-      if (event.target.matches('input')) update();
+      }
     });
-    document.addEventListener('change', (event) => {
-      if (event.target.matches('select,input')) update();
-    });
-    document.addEventListener('click', (event) => {
-      const add = event.target.closest('[data-add]');
-      if (add) {
-        addRule(add.dataset.kind === 'write' ? writeTable : deleteTable, add.dataset.add);
+
+    renderAll();
+  }
+
+  function linkByText(label) {
+    return $$('a.btn').find((a) => text(a).includes(label));
+  }
+
+  function showTarget(id, message, danger = false) {
+    const target = document.getElementById(id);
+    if (!target) return null;
+    target.style.display = 'block';
+    target.classList.toggle('danger-note', danger);
+    if (message) target.textContent = message;
+    return target;
+  }
+
+  function initAuthorizationCode() {
+    if (!location.pathname.endsWith('authorization-code.html')) return;
+    const code = document.querySelector('.code')?.textContent.trim() || '';
+    const copy = linkByText('复制授权码');
+    const revoke = linkByText('撤销');
+    let revoked = false;
+    if (copy) copy.addEventListener('click', async (event) => {
+      event.preventDefault();
+      if (revoked) {
+        showTarget('copied', '该授权码已撤销，不能复制使用。', true);
         return;
       }
-      const del = event.target.closest('.smallbtn');
-      if (del) {
-        event.preventDefault();
-        del.closest('tr')?.remove();
-        update();
+      try { await navigator.clipboard.writeText(code); } catch (_) { /* clipboard may be unavailable in local review */ }
+      showTarget('copied', '已复制到剪贴板（本地 demo；真实 UI 不记录明文）。');
+    });
+    if (revoke) revoke.addEventListener('click', (event) => {
+      event.preventDefault();
+      revoked = true;
+      copy?.classList.add('is-disabled');
+      showTarget('revoked', '授权码已撤销：后续提交申请会失败关闭；该状态只存在于浏览器内 demo。', true);
+    });
+  }
+
+  function initApprovalInbox() {
+    if (!location.pathname.endsWith('approval-inbox.html')) return;
+    const approve = linkByText('全部批准');
+    const reject = linkByText('拒绝申请');
+    const detail = document.getElementById('detail');
+    let approveArmed = false;
+    let rejected = false;
+    if (approve) approve.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (rejected) {
+        showTarget('rejected', '申请已拒绝，不能再执行全部批准。', true);
+        return;
+      }
+      if (!approveArmed) {
+        approveArmed = true;
+        approve.textContent = '再次确认全部批准';
+        showTarget('approved', '高风险警告：全部批准会包含广泛读写和受限仓库管理能力。再次点击才会在 demo 中批准。', true);
+        return;
+      }
+      detail.querySelector('.chip').textContent = '已批准（demo）';
+      detail.querySelector('.chip').className = 'chip warn';
+      approve.textContent = '已批准';
+      showTarget('approved', '已在浏览器内 demo 标记为全部批准；未持久化，也未签发任何凭据。');
+    });
+    if (reject) reject.addEventListener('click', (event) => {
+      event.preventDefault();
+      rejected = true;
+      detail.querySelector('.chip').textContent = '已拒绝（demo）';
+      detail.querySelector('.chip').className = 'chip danger';
+      approve?.classList.add('is-disabled');
+      showTarget('rejected', '已在浏览器内 demo 拒绝申请；机器可读结果和审计事件应在真实实现中生成。', true);
+    });
+  }
+
+  function initAuditFilters() {
+    const isAgentAudit = location.pathname.endsWith('audit-agent.html');
+    const isManualAudit = location.pathname.endsWith('audit-manual.html');
+    if (!isAgentAudit && !isManualAudit) return;
+    const filterCard = document.getElementById('filters') || $$('.card').find((card) => text(card.querySelector('h2')) === '筛选');
+    const table = $$('table').find((t) => text(t).includes('时间') && text(t).includes('事件'));
+    if (!filterCard || !table) return;
+    const selects = $$('select', filterCard);
+    const input = $('input', filterCard);
+    const rows = $$('tr', table).slice(1);
+    const count = document.createElement('div');
+    count.className = 'muted small';
+    count.style.marginTop = '8px';
+    filterCard.appendChild(count);
+    function apply() {
+      const first = selects[0] ? selects[0].value : '全部';
+      const second = selects[1] ? selects[1].value : '全部';
+      const query = input && input.value.trim() !== 'correlation id / repo / fingerprint prefix' ? input.value.trim().toLowerCase() : '';
+      let shown = 0;
+      rows.forEach((row) => {
+        const body = row.textContent.toLowerCase();
+        let visible = true;
+        if (!first.includes('全部') && !body.includes(first.toLowerCase())) visible = false;
+        if (!second.includes('全部') && !body.includes(second.toLowerCase())) visible = false;
+        if (query && !body.includes(query)) visible = false;
+        row.style.display = visible ? '' : 'none';
+        if (visible) shown += 1;
+      });
+      count.textContent = `筛选结果：${shown}/${rows.length} 条（本地 demo 过滤）。`;
+    }
+    filterCard.addEventListener('change', apply);
+    filterCard.addEventListener('input', apply);
+    apply();
+  }
+
+  function initSettingsPages() {
+    const isAgent = location.pathname.endsWith('settings-agent.html');
+    const isManual = location.pathname.endsWith('settings-manual.html');
+    if (!isAgent && !isManual) return;
+    $$('select').forEach((select) => select.addEventListener('change', () => {
+      const save = linkByText(isAgent ? '保存设置' : '保存本地设置');
+      if (save) save.textContent = isAgent ? '保存设置（有未保存修改）' : '保存本地设置（有未保存修改）';
+    }));
+    const save = linkByText(isAgent ? '保存设置' : '保存本地设置');
+    if (save) save.addEventListener('click', (event) => {
+      event.preventDefault();
+      const values = $$('select').map((x) => x.value).join('；');
+      showTarget(isAgent ? 'saved' : 'saved-local', `已保存到浏览器内 demo 状态：${values}。未持久化。`);
+      save.textContent = isAgent ? '保存设置' : '保存本地设置';
+    });
+    const danger = linkByText('修改高风险默认值');
+    let armed = false;
+    if (danger) danger.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (!armed) {
+        armed = true;
+        danger.textContent = '再次确认修改高风险默认值';
+        showTarget('danger-save', '高风险默认值变更需要二次确认；再次点击才会在 demo 中生效。', true);
+      } else {
+        showTarget('danger-save', '已在浏览器内 demo 记录高风险默认值变更；真实实现必须写审计。', true);
       }
     });
-    update();
+  }
+
+  function initGithubApps() {
+    if (!location.pathname.endsWith('github-apps.html')) return;
+    const save = linkByText('保存元数据');
+    const inputs = $$('#add-app input');
+    if (save) save.addEventListener('click', (event) => {
+      event.preventDefault();
+      const clientId = inputs[0]?.value.trim() || '';
+      const secretRef = inputs[1]?.value.trim() || '';
+      if (!clientId || !secretRef || clientId === 'Client ID' || secretRef.includes('不是 secret 明文')) {
+        showTarget('saved-app', '不能保存：请填写 client_id 和 secret ref；secret ref 只能是引用，不能是秘密明文。', true);
+        return;
+      }
+      showTarget('saved-app', `已保存元数据到浏览器内 demo 状态：client_id=${clientId}，secret ref 已配置。未持久化。`);
+    });
+    const detail = linkByText('详情');
+    if (detail) detail.addEventListener('click', (event) => {
+      event.preventDefault();
+      const card = document.getElementById('app-detail');
+      card.classList.add('emph');
+      card.querySelector('p').textContent = '详情已在本地 demo 中展开：只显示元数据、错误码和授权状态；秘密材料不可见。';
+    });
+  }
+
+  function initAgentsPages() {
+    if (location.pathname.endsWith('agents.html')) {
+      const generate = linkByText('生成 credential');
+      if (generate) generate.addEventListener('click', (event) => {
+        event.preventDefault();
+        showTarget('created', '生成成功（demo）：credential 明文只显示一次，后续仅可见 fingerprint。示例 fingerprint：sha256:demo7a…。');
+        generate.textContent = '已生成（demo）';
+      });
+    }
+    if (!location.pathname.endsWith('agents-edit.html')) return;
+    const stateSelect = $('select');
+    const save = linkByText('保存策略');
+    const disable = linkByText('禁用');
+    const rotate = linkByText('轮换 credential');
+    const revoke = linkByText('撤销相关 grants');
+    stateSelect?.addEventListener('change', () => { if (save) save.textContent = '保存策略（有未保存修改）'; });
+    if (save) save.addEventListener('click', (event) => {
+      event.preventDefault();
+      showTarget('saved', `策略已保存到浏览器内 demo 状态：状态=${stateSelect.value}。未持久化。`);
+      save.textContent = '保存策略';
+    });
+    if (disable) disable.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (stateSelect) stateSelect.value = 'disabled';
+      showTarget('disable-agent', 'agent 已在 demo 中禁用：后续 credential、grant 和 helper 请求失败关闭。', true);
+    });
+    if (rotate) rotate.addEventListener('click', (event) => {
+      event.preventDefault();
+      const fp = document.querySelector('.code.inline');
+      if (fp) fp.textContent = 'sha256:demo-new…';
+      showTarget('rotated', 'credential 已在 demo 中轮换：旧 credential 立即失效，新 fingerprint 已更新。');
+    });
+    if (revoke) revoke.addEventListener('click', (event) => {
+      event.preventDefault();
+      showTarget('revoke-grants', '相关 grants 已在 demo 中撤销；不伪造已签发 token 立即失效。', true);
+    });
+  }
+
+  function initTokenGrants() {
+    if (!location.pathname.endsWith('token-grants.html')) return;
+    const revokeToken = linkByText('撤销选中 token');
+    const revokeGrant = linkByText('撤销 active grant');
+    if (revokeToken) revokeToken.addEventListener('click', (event) => {
+      event.preventDefault();
+      const active = $$('.chip.ok').find((chip) => text(chip) === 'active');
+      if (active) { active.textContent = 'revoked'; active.className = 'chip danger'; }
+      showTarget('revoke-token', '选中 token 已在 demo 中标记为 revoked；真实 GitHub revoke 语义仍需实测确认。', true);
+    });
+    if (revokeGrant) revokeGrant.addEventListener('click', (event) => {
+      event.preventDefault();
+      const active = $$('.chip.ok').find((chip) => text(chip) === 'active');
+      if (active) { active.textContent = 'revoked'; active.className = 'chip danger'; }
+      showTarget('revoke-grant', 'active grant 已在 demo 中撤销；未兑换 grant 不可再使用，已签发 token 不被伪造立即失效。', true);
+    });
+  }
+
+  function initReauthPages() {
+    const isAgent = location.pathname.endsWith('reauth.html');
+    const isManual = location.pathname.endsWith('reauth-manual.html');
+    if (!isAgent && !isManual) return;
+    const start = linkByText('显式启动 device flow');
+    const pause = linkByText(isAgent ? '暂停该账号' : '暂停账号');
+    const flowId = isAgent ? 'device-flow' : 'start-flow';
+    let paused = false;
+    if (start) start.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (paused) {
+        showTarget(isAgent ? 'disable' : 'pause-account', '账号已暂停，不能启动新的 device flow。', true);
+        return;
+      }
+      const target = showTarget(flowId, '');
+      target.innerHTML = 'device flow 已在 demo 中启动：verification URI=<span class="code inline">https://github.com/login/device</span>，user code=<span class="code inline">DEMO-1234</span>。<div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-reauth-result="success">模拟完成</button><button class="btn danger" type="button" data-reauth-result="failure">模拟失败</button></div>';
+    });
+    document.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-reauth-result]');
+      if (!btn) return;
+      showTarget(flowId, btn.dataset.reauthResult === 'success' ? 'reauth_completed（demo）：refresh chain 恢复，未记录 token。' : 'reauth_failed（demo）：记录错误码，不记录秘密。', btn.dataset.reauthResult !== 'success');
+    });
+    if (pause) pause.addEventListener('click', (event) => {
+      event.preventDefault();
+      paused = true;
+      start?.classList.add('is-disabled');
+      showTarget(isAgent ? 'disable' : 'pause-account', '账号已在 demo 中暂停：后续 scoped mint、grant 和 helper 请求失败关闭。', true);
+    });
+  }
+
+  function initStatesPage() {
+    if (!location.pathname.endsWith('states.html')) return;
+    const main = document.querySelector('main.main');
+    if (!main || document.getElementById('state-simulator')) return;
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.id = 'state-simulator';
+    card.style.marginTop = '16px';
+    card.innerHTML = `<h2>异常状态转换模拟</h2>
+      <div class="muted small">选择一种异常并执行本地 demo 转换；这些状态只用于评审失败关闭和显式确认语义。</div>
+      <div class="grid cols4" style="margin-top:12px">
+        <button class="btn" type="button" data-state-case="reauth">reauth_required</button>
+        <button class="btn" type="button" data-state-case="policy">policy denied</button>
+        <button class="btn" type="button" data-state-case="secret">secret store locked</button>
+        <button class="btn danger" type="button" data-state-case="revoke">revoke 确认</button>
+      </div>
+      <div data-state-detail style="margin-top:12px"></div>`;
+    main.appendChild(card);
+    const detail = card.querySelector('[data-state-detail]');
+    const scenarios = {
+      reauth: {
+        title: 'reauth_required',
+        body: 'refresh chain 失效时不能自动继续。用户必须显式启动 device flow；完成前 scoped mint、grant 和 helper 请求失败关闭。',
+        actions: '<button class="btn" type="button" data-state-action="reauth-start">启动 device flow</button><button class="btn" type="button" data-state-action="reauth-complete">模拟完成</button><button class="btn danger" type="button" data-state-action="fail">模拟失败</button>'
+      },
+      policy: {
+        title: 'policy denied',
+        body: '请求超出批准边界时不 mint token，也不允许用更宽权限替代。用户可以查看原因、降权重试或拒绝。',
+        actions: '<button class="btn" type="button" data-state-action="policy-detail">查看原因</button><button class="btn" type="button" data-state-action="policy-downgrade">降权重试</button><button class="btn danger" type="button" data-state-action="fail">拒绝</button>'
+      },
+      secret: {
+        title: 'secret store locked/error',
+        body: 'secret store 不可用时不回退 plaintext，不打印秘密；用户可重试或暂停账号并排障。',
+        actions: '<button class="btn" type="button" data-state-action="secret-retry">重试解锁</button><button class="btn danger" type="button" data-state-action="secret-pause">暂停账号</button><a class="btn" href="manual-mode.html">去人工模式排障</a>'
+      },
+      revoke: {
+        title: 'revoke 二次确认',
+        body: 'revoke grant 与 revoke token 是不同动作。高风险 revoke 必须显式二次确认，并写审计。',
+        actions: '<button class="btn danger" type="button" data-state-action="revoke-arm">第一次确认</button><button class="btn" type="button" data-state-action="cancel">取消</button>'
+      }
+    };
+    function render(caseName, result) {
+      const item = scenarios[caseName];
+      detail.innerHTML = `<div class="banner ${caseName === 'revoke' ? 'danger' : 'info'}"><strong>${item.title}</strong></div><p class="muted">${item.body}</p><div class="row wrap">${item.actions}</div>${result ? `<div class="target-note ${result.danger ? 'danger-note' : ''}" style="display:block;margin-top:10px">${result.text}</div>` : ''}`;
+    }
+    let revokeArmed = false;
+    card.addEventListener('click', (event) => {
+      const caseBtn = event.target.closest('[data-state-case]');
+      if (caseBtn) {
+        revokeArmed = false;
+        render(caseBtn.dataset.stateCase);
+        return;
+      }
+      const action = event.target.closest('[data-state-action]');
+      if (!action) return;
+      const kind = action.dataset.stateAction;
+      const current = detail.querySelector('strong')?.textContent || '';
+      const map = {
+        'reauth-start': ['device flow 已启动（demo）；等待用户完成外部授权。', false],
+        'reauth-complete': ['reauth_completed（demo）；refresh chain 恢复，未记录 token。', false],
+        'policy-detail': ['拒绝原因：请求超出该 agent 已批准能力上限；未 mint token。', true],
+        'policy-downgrade': ['已生成降权重试预览（demo）；仍需用户重新确认。', false],
+        'secret-retry': ['secret store 重试成功（demo）；未显示任何秘密材料。', false],
+        'secret-pause': ['账号已暂停（demo）；后续凭据请求失败关闭。', true],
+        cancel: ['操作已取消；未产生 revoke。', false]
+      };
+      if (kind === 'revoke-arm') {
+        if (!revokeArmed) {
+          revokeArmed = true;
+          render('revoke', { text: '第一次确认已记录。再次点击第一次确认按钮才会执行 demo revoke。', danger: true });
+          const btn = detail.querySelector('[data-state-action="revoke-arm"]');
+          if (btn) btn.textContent = '再次确认执行 revoke';
+          return;
+        }
+        render('revoke', { text: 'revoke 已执行（demo）；审计事件已记录。已签发 token 是否立即失效按真实 GitHub revoke 语义显示，不夸大。', danger: true });
+        return;
+      }
+      if (kind === 'fail') {
+        const caseKey = Object.keys(scenarios).find((key) => scenarios[key].title === current) || 'reauth';
+        render(caseKey, { text: `${current}：操作失败/被拒绝（demo），保持失败关闭。`, danger: true });
+        return;
+      }
+      const result = map[kind];
+      if (!result) return;
+      const caseName = kind.startsWith('secret') ? 'secret' : kind.startsWith('policy') ? 'policy' : 'reauth';
+      render(caseName, { text: result[0], danger: result[1] });
+    });
+    render('reauth');
+  }
+
+  function initHashDemoFallback() {
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented) return;
+      const link = event.target.closest('a.btn[href^="#"]');
+      if (!link) return;
+      const id = link.getAttribute('href').slice(1);
+      const target = document.getElementById(id);
+      if (!target || !target.classList.contains('target-note')) return;
+      event.preventDefault();
+      if (!target.dataset.originalText) target.dataset.originalText = target.textContent;
+      target.style.display = 'block';
+      if (!target.textContent.includes('本地 demo 状态')) {
+        target.textContent = `${target.dataset.originalText}（本地 demo 状态已触发，未持久化）。`;
+      }
+    });
   }
 
   function initBootstrap() {
@@ -463,5 +927,15 @@
     initPartialApproval();
     initBranchRules();
     initBootstrap();
+    initAuthorizationCode();
+    initApprovalInbox();
+    initAuditFilters();
+    initSettingsPages();
+    initGithubApps();
+    initAgentsPages();
+    initTokenGrants();
+    initReauthPages();
+    initStatesPage();
+    initHashDemoFallback();
   });
 })();

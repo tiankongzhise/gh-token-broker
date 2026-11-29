@@ -102,7 +102,7 @@ Agent 审批模式只呈现一套统一问题：
 
 ### 4.5 分支规则、动态约束与 merge 验证
 
-新增两个专项页面：`repository-bootstrap.html` 覆盖本地 git 创建远端仓库、初始化 main、main 禁止直接 push/只能 PR、部分失败状态；`branch-rules.html` 覆盖每仓库写入/删除黑白名单、有效结果预览和非法 pattern。
+新增两个专项页面：`repository-bootstrap.html` 覆盖本地 git 创建远端仓库、初始化 main、main 禁止直接 push/只能 PR、仓库名约束校验、链式步骤联动和部分失败状态；`branch-rules.html` 已改为每个仓库独立的编辑实体：repo-a 与 repo-c 分别维护自己的写入/删除黑白名单、删除附加条件、测试分支、有效结果预览和浏览器内保存状态；repo-b 因整体拒绝而只读。
 
 - 分支写入/删除第一版采用可预测规则：默认拒绝；黑名单优先；白名单只在不命中黑名单时放行。支持精确名称、前缀和 glob pattern；复杂 ordered ACL 只放入高级模式后续评估。
 - force push 不是普通写分支的隐含能力，默认固定禁止。
@@ -116,6 +116,10 @@ Agent 审批模式只呈现一套统一问题：
 人工/高级模式可以展示内部实现映射、operation id、token permission mapping、ruleset/protection 依赖和机器审计详情；Agent 审批模式不得出现这些实现术语。
 
 这是对低保真和前一版高保真授权页的范式修正；它仍然是设计提案，最终形态待用户审核并反向冻结 CR-0003。
+
+### 4.7 本地交互 demo 范围
+
+当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、申请批准/拒绝、能力授权联动、分支规则编辑、仓库创建链式步骤、审计筛选、设置保存、GitHub App 元数据表单、agent 状态/rotation、token/grant revoke 和 reauth device flow 状态模拟。所有行为都只用于设计评审：不调用后端、不持久化、不签发真实凭据。
 
 ## 5. 与低保真基线的保持关系
 
