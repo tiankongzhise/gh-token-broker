@@ -260,23 +260,6 @@
 
     function applySavedSubconfigs() {
       updateNewRepoResourceDisplays();
-      const branchCard = document.getElementById('branch-rules');
-      if (branchCard) {
-        let branchState = null;
-        try { branchState = JSON.parse(sessionStorage.getItem(BRANCH_STORAGE_KEY) || 'null'); } catch (_) { branchState = null; }
-        if (branchState && (branchState['repo-a'] || branchState['repo-c'])) {
-          let note = branchCard.querySelector('[data-branch-import]');
-          if (!note) {
-            note = document.createElement('div');
-            note.dataset.branchImport = '1';
-            note.className = 'target-note';
-            note.style.display = 'block';
-            branchCard.appendChild(note);
-          }
-          const imported = ['repo-a', 'repo-c'].filter((repoName) => branchState[repoName]).join('、');
-          note.textContent = `已从分支规则子配置页载入 ${imported} 的浏览器内 demo 配置；最终授权仍需在本页统一确认。`;
-        }
-      }
     }
 
     renderRepoOverview();
@@ -297,7 +280,7 @@
         }
         confirmed.classList.remove('danger-note');
         const bootstrap = loadBootstrapConfig();
-        confirmed.textContent = `确认结果预览：repo-a（${summarizeRepoCaps(states['repo-a'])}）；repo-b（${summarizeRepoCaps(states['repo-b'])}）；repo-c（${summarizeRepoCaps(states['repo-c'])}）；new-repo-1（${summarizeBootstrapConfig(bootstrap)}）。分支规则与待创建仓库资源细节也会作为同一次决定记录；本原型只更新浏览器内状态，不持久化。`;
+        confirmed.textContent = `确认结果预览：repo-a（${summarizeRepoCaps(states['repo-a'])}）；repo-b（${summarizeRepoCaps(states['repo-b'])}）；repo-c（${summarizeRepoCaps(states['repo-c'])}）；new-repo-1（${summarizeBootstrapConfig(bootstrap)}）。各仓库分支规则约束与待创建仓库资源细节也会作为同一次决定记录；本原型只更新浏览器内状态，不持久化。`;
       });
     }
 
@@ -422,8 +405,8 @@
         <table class="table"><tr><th>能力</th><th>申请上限</th><th>最终授权</th><th>约束</th></tr>
           <tr><td>读取仓库内容</td><td>允许</td><td><select data-cap-field="read" ${disabled}>${optionTags(['允许', '拒绝'], caps.read)}</select></td><td>全部内容；拒绝读取时其他能力无意义。</td></tr>
           <tr><td>创建远端分支</td><td>所有分支</td><td><select data-cap-field="createBranch" ${createBranchDisabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.createBranch)}</select></td><td>独立控制 git push 创建新远端分支；拒绝时仍可在“写入分支”允许的前提下更新已存在分支。分支名范围由黑白名单控制。</td></tr>
-          <tr><td>写入/更新分支</td><td>所有分支</td><td><select data-cap-field="write" ${disabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.write)}</select></td><td>只允许更新已存在分支或配合创建分支能力使用；默认拒绝，黑名单优先。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 写入规则</a></td></tr>
-          <tr><td>删除分支</td><td>所有分支</td><td><select data-cap-field="deleteBranch" ${disabled}>${optionTags(['按分支规则和删除条件限制', '所有分支', '拒绝'], caps.deleteBranch)}</select></td><td>分支名黑白名单只决定候选；merged、未更新天数和每日次数在分支规则页独立调整；若细节页开关与本能力决定不一致，以更严格拒绝为准。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 删除规则与条件</a></td></tr>
+          <tr><td>写入/更新分支</td><td>所有分支</td><td><select data-cap-field="write" ${disabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.write)}</select></td><td>只允许更新已存在分支或配合创建分支能力使用；默认拒绝，黑名单优先。<br><a href="branch-rules.html?repo=${current}">编辑 ${current} 写入规则</a></td></tr>
+          <tr><td>删除分支</td><td>所有分支</td><td><select data-cap-field="deleteBranch" ${disabled}>${optionTags(['按分支规则和删除条件限制', '所有分支', '拒绝'], caps.deleteBranch)}</select></td><td>分支名黑白名单只决定候选；merged、未更新天数和每日次数在分支规则页独立调整；若细节页开关与本能力决定不一致，以更严格拒绝为准。<br><a href="branch-rules.html?repo=${current}">编辑 ${current} 删除规则与条件</a></td></tr>
           <tr><td>创建/更新 Pull Request</td><td>允许</td><td><select data-cap-field="pr" ${disabled}>${optionTags(['允许', '拒绝'], caps.pr)}</select></td><td><input class="input small" style="width:70px;display:inline-block" data-cap-field="prLimit" value="${escapeHtml(caps.prLimit)}" ${prDisabled}> 个打开 PR；可按需要调整，过高数量需额外确认<div data-validation-note class="field-note muted small"></div></td></tr>
           <tr><td>Merge Pull Request</td><td>直接 merge</td><td><select data-cap-field="merge" ${disabled}>${optionTags(['直接允许', '仅 CI 绿；无 CI 禁止', '禁止'], caps.merge)}</select></td><td>broker 只执行 CI-green gate；不保证 CI 或 review 质量。</td></tr>
           <tr><td>main 保护操作</td><td>允许设置/加强保护</td><td><select data-cap-field="mainProtection" ${disabled}>${optionTags(['允许加强到批准模板', '拒绝'], caps.mainProtection)}</select></td><td>这是该仓库自己的高风险操作，不是 agent-wide 开关。broker 必须先读取当前 protection/ruleset；只能加强到批准模板（禁止直接 push main、只能 PR），不得弱化、解除或绕过现有保护。</td></tr>
@@ -574,20 +557,61 @@
         testUsedToday: '0',
         saved: false
       },
-      'repo-b': { denied: true }
+      'repo-b': {
+        deleteEnabled: false,
+        writeAllow: [],
+        writeDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }],
+        deleteAllow: [],
+        deleteDeny: [{ pattern: 'main', enabled: true }, { pattern: 'release/*', enabled: true }, { pattern: 'protected/*', enabled: true }],
+        mergeRule: '不限制合并状态',
+        ageRule: '不限制更新时间',
+        ageDays: '7',
+        conditionMode: '满足任一',
+        rateLimitEnabled: false,
+        rateLimitCount: '1',
+        test: 'agent/exp-demo',
+        testMerged: '已合并',
+        testAge: '0',
+        testUsedToday: '0',
+        saved: false
+      }
     };
 
     function freshState() {
       const base = JSON.parse(JSON.stringify(initialState));
       try {
         const stored = JSON.parse(sessionStorage.getItem(BRANCH_STORAGE_KEY) || '{}');
-        ['repo-a', 'repo-c'].forEach((repoName) => {
+        ['repo-a', 'repo-b', 'repo-c'].forEach((repoName) => {
           if (stored[repoName]) base[repoName] = Object.assign(base[repoName], stored[repoName]);
         });
       } catch (_) { /* invalid demo state is ignored */ }
       return base;
     }
     const state = freshState();
+    const repos = ['repo-a', 'repo-b', 'repo-c'];
+    const queryRepo = new URLSearchParams(location.search).get('repo');
+    const hashMatch = location.hash.match(/^#(repo-[abc])-rules$/);
+    const requestedRepo = queryRepo || (hashMatch ? hashMatch[1] : 'repo-a');
+    const current = repos.includes(requestedRepo) ? requestedRepo : 'repo-a';
+
+    function repoDenied(repoName) {
+      const caps = loadRepoCapStates()[repoName] || {};
+      return String(caps.decision || '').includes('拒绝');
+    }
+
+    function updateBranchContext() {
+      const context = document.querySelector('[data-branch-context]');
+      if (context) {
+        context.textContent = `当前仓库：octo/${current}。本页只加载这个仓库的分支规则编辑器，不包含其他仓库的规则内容；要配置其他仓库，请返回对应仓库的能力子配置页进入。`;
+      }
+      const cancel = document.querySelector('[data-branch-cancel]');
+      if (cancel) cancel.href = `repo-capabilities.html?repo=${current}`;
+      const saveReturnButton = document.querySelector('[data-branch-save-return]');
+      if (saveReturnButton) saveReturnButton.textContent = repoDenied(current) ? `返回 ${current} 仓库能力` : `保存 ${current} 规则并返回仓库能力`;
+      const heading = document.querySelector('.pagehead h1');
+      if (heading) heading.textContent = `octo/${current} 分支黑白名单`;
+      document.title = `octo/${current} 分支规则 — GH Token Broker`;
+    }
 
     function persistBranchState(repoName) {
       try {
@@ -695,7 +719,7 @@
     function renderPreview(repoName) {
       const repo = state[repoName];
       const section = root.querySelector(`[data-repo-rules="${repoName}"]`);
-      if (!section || repo.denied) return;
+      if (!section || repoName !== current || repoDenied(repoName)) return;
       const refs = ['main', 'agent/fix-1', 'agent/main', 'release/1.0', 'docs/readme'];
       if (repo.test.trim() && !refs.includes(repo.test.trim())) refs.push(repo.test.trim());
       const rows = refs.map((ref) => `<tr><td>${escapeHtml(ref)}</td><td>${chipFor(decideWrite(ref, repo))}</td><td>${chipFor(decideDelete(ref, repo))}</td></tr>`).join('');
@@ -711,11 +735,19 @@
     }
 
     function renderRepo(repoName) {
+      if (repoName !== current) return;
       const repo = state[repoName];
+      root.innerHTML = `<section class="card emph" id="${repoName}-rules" data-repo-rules="${repoName}"></section>`;
       const section = root.querySelector(`[data-repo-rules="${repoName}"]`);
-      if (!section || repo.denied) return;
+      if (!section) return;
+      if (repoDenied(repoName)) {
+        section.className = 'card is-disabled';
+        section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip danger">仓库已拒绝</span></div><div class="banner danger">该仓库在当前 application 中被整体拒绝；不创建授权，分支规则不可编辑。若要查看分支规则编辑态，必须先在仓库能力子配置页把该仓库改为批准/自定义子集。</div>`;
+        return;
+      }
+      section.className = 'card emph';
       const caps = loadRepoCapStates()[repoName] || {};
-      section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip warn">独立编辑实体</span></div>
+      section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip warn">该仓库独立规则</span></div>
         <div class="banner info" style="margin-bottom:12px">能力矩阵上下文：创建远端分支=${escapeHtml(caps.createBranch || '未配置')}；写入/更新=${escapeHtml(caps.write || '未配置')}；删除=${escapeHtml(caps.deleteBranch || '未配置')}；main保护=${escapeHtml(caps.mainProtection || '未配置')}。本页只编辑分支名黑白名单和删除条件，不替代这些仓库级能力开关。</div>
         <div class="grid cols2">
           <div>
@@ -757,7 +789,8 @@
     }
 
     function renderAll() {
-      ['repo-a', 'repo-c'].forEach(renderRepo);
+      updateBranchContext();
+      renderRepo(current);
     }
 
     root.addEventListener('input', (event) => {
@@ -844,22 +877,22 @@
 
     const saveReturn = document.querySelector('[data-branch-save-return]');
     if (saveReturn) saveReturn.addEventListener('click', () => {
-      const invalid = ['repo-a', 'repo-c'].filter((repoName) => validationErrors(state[repoName]).length);
-      if (invalid.length) {
-        invalid.forEach((repoName) => {
-          const status = root.querySelector(`[data-repo-rules="${repoName}"] [data-save-status]`);
-          if (status) {
-            status.textContent = '存在非法规则，不能保存并返回。';
-            status.className = 'danger-text small';
-          }
-        });
+      if (repoDenied(current)) {
+        window.location.href = `repo-capabilities.html?repo=${current}`;
         return;
       }
-      ['repo-a', 'repo-c'].forEach((repoName) => {
-        state[repoName].saved = true;
-        persistBranchState(repoName);
-      });
-      window.location.href = 'partial-approval.html#branch-rules';
+      const errors = validationErrors(state[current]);
+      if (errors.length) {
+        const status = root.querySelector(`[data-repo-rules="${current}"] [data-save-status]`);
+        if (status) {
+          status.textContent = `存在非法规则，不能保存并返回：${errors.map(escapeHtml).join('、')}`;
+          status.className = 'danger-text small';
+        }
+        return;
+      }
+      state[current].saved = true;
+      persistBranchState(current);
+      window.location.href = `repo-capabilities.html?repo=${current}`;
     });
   }
 

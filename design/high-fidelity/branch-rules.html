@@ -25,12 +25,10 @@
         </div>
       </div>
 
-<div class="row wrap" style="margin-bottom:12px"><button class="btn primary" type="button" data-branch-save-return>保存全部并返回权限配置</button><a class="btn" href="partial-approval.html#branch-rules">放弃更改并返回</a><a class="btn ghost" href="approval-inbox.html">返回 approval inbox</a></div><div class="banner info">第一版不暴露复杂 ordered ACL。分支名规则固定为：默认拒绝 → 黑名单优先 → 白名单放行。merged、未更新时长和每日次数不是分支名 pattern，因此不套用同一份黑白名单；它们作为独立删除条件分别配置，并在预览中用可编辑的测试分支状态模拟。细节页中的删除能力开关只是约束镜像；最终仍受仓库能力矩阵中的删除授权约束，更严格拒绝优先。force push 独立且默认禁止。本页面是统一审批的子配置页；保存只写入浏览器内 demo 状态并返回权限配置页。</div>
-<div class="card" style="margin-top:16px"><h2>仓库独立编辑实体</h2><div class="muted small">repo-a 与 repo-c 可独立编辑；repo-b 在本 application 中被整体拒绝，因此只能查看不能编辑。每个仓库的规则、删除附加条件、测试分支和保存状态互不共享。</div></div>
+<div class="row wrap" style="margin-bottom:12px"><button class="btn primary" type="button" data-branch-save-return>保存当前仓库规则并返回仓库能力</button><a class="btn" data-branch-cancel href="repo-capabilities.html?repo=repo-a">放弃更改并返回</a><a class="btn ghost" href="approval-inbox.html">返回 approval inbox</a></div><div class="banner info">这是某个仓库资源的分支规则子配置页，不是统一审批页中的独立审批区。第一版不暴露复杂 ordered ACL：默认拒绝 → 黑名单优先 → 白名单放行。merged、未更新时长和每日次数不是分支名 pattern，而是独立删除条件。细节页中的删除能力开关只是约束镜像；最终仍受该仓库能力矩阵约束，更严格拒绝优先。force push 独立且默认禁止。</div>
+<div class="card" style="margin-top:16px"><h2>仓库上下文</h2><div class="muted small" data-branch-context>当前页面只加载入口指定的单个仓库；不会在同一页面堆叠其他仓库的规则编辑器。要配置其他仓库，必须返回对应仓库的能力子配置页进入。</div></div>
 <div id="branch-rule-editors" style="margin-top:16px">
-  <section class="card emph" id="repo-a-rules" data-repo-rules="repo-a"><h2>octo/repo-a</h2><div class="muted small">正在加载交互编辑器…</div></section>
-  <section class="card" id="repo-c-rules" data-repo-rules="repo-c" style="margin-top:16px"><h2>octo/repo-c</h2><div class="muted small">正在加载交互编辑器…</div></section>
-  <section class="card is-disabled" id="repo-b-rules" data-repo-rules="repo-b" style="margin-top:16px"><h2>octo/repo-b</h2><div class="banner danger">该仓库在本 application 中被整体拒绝；不创建授权，分支规则不可编辑。</div></section>
+  <section class="card emph" data-repo-rules><h2>正在加载仓库分支规则…</h2><div class="muted small">正在加载交互编辑器…</div></section>
 </div>
 <div class="card" style="margin-top:16px"><h2>规则语义</h2><table class="table"><tr><td>默认结果</td><td>未命中白名单即拒绝</td></tr><tr><td>冲突结果</td><td>黑名单永远优先于白名单</td></tr><tr><td>force push</td><td><span class="chip danger">独立能力，固定禁止</span></td></tr><tr><td>独立删除条件</td><td>合并状态、未更新天数、条件组合方式和每日次数分别可调；测试分支的 merged/更新时间/当日已删除次数也可模拟</td></tr><tr><td>非法输入</td><td>空 pattern、单独 `*`、包含 `**` 或非法条件会阻止保存</td></tr></table><div id="invalid-pattern" class="target-note danger-note">非法 pattern 状态会在编辑器中实时显示；不再只是静态示意。</div></div>
 
