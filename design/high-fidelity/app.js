@@ -409,7 +409,7 @@
           <tr><td>删除分支</td><td>所有分支</td><td><select data-cap-field="deleteBranch" ${disabled}>${optionTags(['按分支规则和删除条件限制', '所有分支', '拒绝'], caps.deleteBranch)}</select></td><td>分支名黑白名单只决定候选；merged、未更新天数和每日次数在分支规则页独立调整；若细节页开关与本能力决定不一致，以更严格拒绝为准。<br><a href="branch-rules.html?repo=${current}">编辑 ${current} 删除规则与条件</a></td></tr>
           <tr><td>创建/更新 Pull Request</td><td>允许</td><td><select data-cap-field="pr" ${disabled}>${optionTags(['允许', '拒绝'], caps.pr)}</select></td><td><input class="input small" style="width:70px;display:inline-block" data-cap-field="prLimit" value="${escapeHtml(caps.prLimit)}" ${prDisabled}> 个打开 PR；可按需要调整，过高数量需额外确认<div data-validation-note class="field-note muted small"></div></td></tr>
           <tr><td>Merge Pull Request</td><td>直接 merge</td><td><select data-cap-field="merge" ${disabled}>${optionTags(['直接允许', '仅 CI 绿；无 CI 禁止', '禁止'], caps.merge)}</select></td><td>broker 只执行 CI-green gate；不保证 CI 或 review 质量。</td></tr>
-          <tr><td>main 保护操作</td><td>允许设置/加强保护</td><td><select data-cap-field="mainProtection" ${disabled}>${optionTags(['允许加强到批准模板', '拒绝'], caps.mainProtection)}</select></td><td>这是该仓库自己的高风险操作，不是 agent-wide 开关。broker 必须先读取当前 protection/ruleset；只能加强到批准模板（禁止直接 push main、只能 PR），不得弱化、解除或绕过现有保护。</td></tr>
+          <tr><td>main 保护操作</td><td>允许设置/加强保护</td><td><select data-cap-field="mainProtection" ${disabled}>${optionTags(['允许加强到批准模板', '拒绝'], caps.mainProtection)}</select></td><td>这是该仓库自己的高风险操作，不是 agent-wide 开关。系统必须先读取当前保护状态；只能加强到批准模板（禁止直接 push main、只能 PR），不得弱化、解除或绕过现有保护。</td></tr>
           <tr><td>Issues</td><td>读写</td><td><select data-cap-field="issues" ${disabled}>${optionTags(['读写', '只读/评论', '拒绝'], caps.issues)}</select></td><td>不可关闭他人 issue；不需要时应拒绝。</td></tr>
         </table>
         <div class="card" style="margin-top:14px"><h3>merge CI-green gate 实时模拟</h3><div class="grid cols2"><div><label class="muted small">CI 状态</label><select data-ci-state><option selected>CI 绿</option><option>没有 CI</option><option>CI 非绿</option><option>CI 状态查询失败</option></select></div><div><label class="muted small">模拟结果</label><div data-merge-gate-result class="banner info">等待计算</div></div></div></div>
@@ -934,35 +934,79 @@
 
   function initApprovalInbox() {
     if (!location.pathname.endsWith('approval-inbox.html')) return;
-    const approve = linkByText('全部批准');
-    const reject = linkByText('拒绝申请');
     const detail = document.getElementById('detail');
+    if (!detail) return;
+    const simpleApplications = {
+      'app-cli-001': {
+        risk: 'medium',
+        html: `<div class="between"><h2>Local CLI Agent</h2><span class="chip warn" data-application-status>窄范围写申请</span></div><div class="banner info">这是本地 CLI/git helper 的独立申请示例，不是 Devin Coding Agent。它只请求 repo-c 的窄范围写能力，不涉及 repo-a/repo-b、main 保护、merge、删除分支或仓库创建。</div><table class="table"><tr><th>范围</th><th>申请能力</th><th>min_ttl</th><th>建议</th></tr><tr><td>octo/repo-c</td><td>读取；创建/更新 <span class="code inline">agent/cli-*</span> 分支；最多创建/更新 1 个 PR</td><td>1h</td><td><span class="chip warn">按窄范围批准</span></td></tr><tr><td>未申请能力</td><td>删除分支、merge、issues、main 保护、仓库创建、设置/协作者</td><td>—</td><td><span class="chip danger">明确拒绝</span></td></tr></table><h3>agent 申请说明（未验证）</h3><table class="table"><tr><td>申请理由</td><td>本地实验脚本需要把一个 bugfix 分支推到 repo-c 并打开一个 PR 供用户检查。</td></tr><tr><td>准备如何使用</td><td>读取 repo-c，推送一个 <span class="code inline">agent/cli-*</span> 分支，创建或更新一个 PR。</td></tr><tr><td>必要性</td><td>只读无法提交补丁；不需要删除分支、merge 或仓库级管理操作。</td></tr><tr><td>边界情况</td><td>只创建一个实验分支；不写 main/release；不 force push；不删除分支；无 CI 不 merge。</td></tr></table><div class="banner info">自述用途与申请上限基本一致，风险明显低于 Devin 的批量高风险申请；但自述仍未验证。</div><div class="row wrap"><a class="btn primary" href="#approved" data-approval-action="approve">按窄范围批准</a><a class="btn danger" href="#rejected" data-approval-action="reject">拒绝申请</a></div><div id="approved" class="target-note">批准确认示意：只覆盖 repo-c 的窄范围写和一个 PR，不覆盖其他仓库或高风险能力。</div><div id="rejected" class="target-note danger-note">拒绝确认示意：拒绝会返回机器可读结果并写审计。</div>`
+      },
+      'app-research-001': {
+        risk: 'low',
+        html: `<div class="between"><h2>Research Bot</h2><span class="chip ok" data-application-status>只读低权限申请</span></div><div class="banner info">这是只读研究 agent 的独立申请示例。它只请求 repo-a 30 分钟读取能力，没有任何写入、PR、merge、删除或仓库创建能力。</div><table class="table"><tr><th>范围</th><th>申请能力</th><th>min_ttl</th><th>建议</th></tr><tr><td>octo/repo-a</td><td>读取仓库内容和公开 PR/issue 元数据</td><td>30m</td><td><span class="chip ok">低风险，可批准</span></td></tr><tr><td>未申请能力</td><td>所有写入、PR、merge、删除、main 保护、仓库创建、设置/协作者</td><td>—</td><td><span class="chip danger">明确拒绝</span></td></tr></table><h3>agent 申请说明（未验证）</h3><table class="table"><tr><td>申请理由</td><td>汇总 repo-a 最近 PR 和 issue 状态，生成只读研究摘要。</td></tr><tr><td>准备如何使用</td><td>只读取仓库内容和公开元数据，不创建分支、PR 或评论。</td></tr><tr><td>必要性</td><td>需要短期读取权限完成汇总；30 分钟足够。</td></tr><tr><td>边界情况</td><td>不写入、不下载秘密、不访问其他仓库；超时后授权失效。</td></tr></table><div class="banner info">申请上限与自述一致且全部只读；低风险申请可以使用更低摩擦确认，但仍写审计。</div><div class="row wrap"><a class="btn primary" href="#approved" data-approval-action="approve">批准只读申请</a><a class="btn danger" href="#rejected" data-approval-action="reject">拒绝申请</a></div><div id="approved" class="target-note">批准示意：只授予 repo-a 30 分钟读取能力，不包含任何写入。</div><div id="rejected" class="target-note danger-note">拒绝确认示意：拒绝会返回机器可读结果并写审计。</div>`
+      }
+    };
+    const requested = new URLSearchParams(location.search).get('app') || 'app-devin-001';
+    const current = simpleApplications[requested] ? requested : 'app-devin-001';
+    $$('[data-application-link]').forEach((item) => {
+      const active = item.dataset.applicationLink === current;
+      item.classList.toggle('sel', active);
+      if (!active) item.classList.remove('sel');
+    });
+    if (simpleApplications[current]) {
+      detail.dataset.currentApp = current;
+      detail.dataset.risk = simpleApplications[current].risk;
+      detail.innerHTML = simpleApplications[current].html;
+    } else {
+      detail.dataset.currentApp = 'app-devin-001';
+      detail.dataset.risk = 'high';
+    }
+
     let approveArmed = false;
     let rejected = false;
-    if (approve) approve.addEventListener('click', (event) => {
+    detail.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-approval-action]');
+      if (!action) return;
       event.preventDefault();
+      const kind = action.dataset.approvalAction;
+      const statusChip = detail.querySelector('[data-application-status]');
+      const approveButtons = $$('[data-approval-action="approve"]', detail);
+      if (kind === 'reject') {
+        rejected = true;
+        approveArmed = false;
+        if (statusChip) {
+          statusChip.textContent = '已拒绝（demo）';
+          statusChip.className = 'chip danger';
+        }
+        approveButtons.forEach((btn) => btn.classList.add('is-disabled'));
+        showTarget('rejected', '已在浏览器内 demo 拒绝该 agent 的这份申请；不会影响其他 agent 示例。真实实现应返回机器可读结果并写审计。', true);
+        return;
+      }
       if (rejected) {
-        showTarget('rejected', '申请已拒绝，不能再执行全部批准。', true);
+        showTarget('rejected', '申请已拒绝，不能再批准。', true);
         return;
       }
-      if (!approveArmed) {
+      const risk = detail.dataset.risk || 'high';
+      if (risk !== 'low' && !approveArmed) {
         approveArmed = true;
-        approve.textContent = '再次确认全部批准';
-        showTarget('approved', '高风险警告：全部批准会包含广泛读写和各仓库资源上的高风险操作。再次点击才会在 demo 中批准。', true);
+        action.textContent = '再次确认批准';
+        const warning = risk === 'high'
+          ? '高风险警告：全部批准会包含广泛读写和各仓库资源上的高风险操作。再次点击才会在 demo 中批准。'
+          : '确认警告：该申请仍包含写分支和 PR 能力。再次点击才会在 demo 中批准。';
+        showTarget('approved', warning, true);
         return;
       }
-      detail.querySelector('.chip').textContent = '已批准（demo）';
-      detail.querySelector('.chip').className = 'chip warn';
-      approve.textContent = '已批准';
-      showTarget('approved', '已在浏览器内 demo 标记为全部批准；未持久化，也未签发任何凭据。');
-    });
-    if (reject) reject.addEventListener('click', (event) => {
-      event.preventDefault();
-      rejected = true;
-      detail.querySelector('.chip').textContent = '已拒绝（demo）';
-      detail.querySelector('.chip').className = 'chip danger';
-      approve?.classList.add('is-disabled');
-      showTarget('rejected', '已在浏览器内 demo 拒绝申请；机器可读结果和审计事件应在真实实现中生成。', true);
+      if (statusChip) {
+        statusChip.textContent = '已批准（demo）';
+        statusChip.className = risk === 'low' ? 'chip ok' : 'chip warn';
+      }
+      action.textContent = '已批准（demo）';
+      const message = current === 'app-devin-001'
+        ? '已在浏览器内 demo 标记 Devin Coding Agent 的复杂申请为全部批准；未持久化，也未签发任何凭据。'
+        : current === 'app-cli-001'
+          ? '已在浏览器内 demo 批准 Local CLI Agent 的窄范围申请：仅 repo-c、agent/cli-* 分支和一个 PR。'
+          : '已在浏览器内 demo 批准 Research Bot 的 repo-a 30 分钟只读申请。';
+      showTarget('approved', message);
     });
   }
 
@@ -1058,54 +1102,271 @@
       const generate = linkByText('生成 credential');
       if (generate) generate.addEventListener('click', (event) => {
         event.preventDefault();
-        showTarget('created', '生成成功（demo）：credential 明文只显示一次，后续仅可见 fingerprint。示例 fingerprint：sha256:demo7a…。');
+        showTarget('created', '生成成功（demo）：credential 明文只显示一次，后续仅可见 fingerprint。新 credential 默认没有任何仓库能力。示例 fingerprint：sha256:demo7a…。');
         generate.textContent = '已生成（demo）';
       });
     }
     if (!location.pathname.endsWith('agents-edit.html')) return;
-    const stateSelect = $('select');
-    const save = linkByText('保存策略');
-    const disable = linkByText('禁用');
-    const rotate = linkByText('轮换 credential');
-    const revoke = linkByText('撤销相关 grants');
-    stateSelect?.addEventListener('change', () => { if (save) save.textContent = '保存策略（有未保存修改）'; });
-    if (save) save.addEventListener('click', (event) => {
-      event.preventDefault();
-      showTarget('saved', `策略已保存到浏览器内 demo 状态：状态=${stateSelect.value}。未持久化。`);
-      save.textContent = '保存策略';
+
+    const storageKey = 'gtbDemoManualAgents';
+    const profiles = {
+      devin: {
+        name: 'Devin Coding Agent',
+        type: '云端 coding agent',
+        fingerprint: 'sha256:9f2a…',
+        status: 'enabled',
+        host: 'github.com',
+        resources: 'repo-a、repo-b、repo-c；可提交 new-repo-N 创建申请',
+        applicationId: 'app-devin-001',
+        applicationLabel: '3 repos + new-repo-1 · 批量高风险申请',
+        fixedDeny: '删除仓库、解除/弱化 protection、settings、协作者、force push、直接写 main',
+        implementation: 'scoped token 执行普通读写；main 保护和仓库创建必须走 broker-mediated executor；不能满足 no-bypass 时能力不可用。',
+        ceiling: {
+          read: '允许申请',
+          createBranch: '允许申请，分支规则上限',
+          write: '允许申请，分支规则上限',
+          deleteBranch: '允许申请，分支规则+删除条件上限',
+          mainProtection: '只允许申请加强到批准模板',
+          pr: '允许申请，最多 3 个/应用',
+          merge: '只允许申请 CI-green gate',
+          repoCreation: '允许提交 new-repo-N 创建申请（不是授权）'
+        }
+      },
+      'local-cli': {
+        name: 'Local CLI Agent',
+        type: '本地 CLI/git helper',
+        fingerprint: 'sha256:71bc…',
+        status: 'enabled',
+        host: 'github.com',
+        resources: '仅 repo-c',
+        applicationId: 'app-cli-001',
+        applicationLabel: 'repo-c · agent/cli-* + 1 个 PR · 窄范围申请',
+        fixedDeny: '删除分支、merge、issues、main 保护、仓库创建、settings、协作者、force push、main/release 写入',
+        implementation: '只允许窄范围 scoped write；分支名和执行约束必须在兑换/执行时再次验证。',
+        ceiling: {
+          read: '允许申请',
+          createBranch: '允许申请，分支规则上限',
+          write: '允许申请，分支规则上限',
+          deleteBranch: '禁止',
+          mainProtection: '禁止',
+          pr: '允许申请，最多 1 个/应用',
+          merge: '禁止',
+          repoCreation: '禁止提交申请'
+        }
+      },
+      'research-bot': {
+        name: 'Research Bot',
+        type: '只读研究 agent',
+        fingerprint: 'sha256:aa10…',
+        status: 'enabled',
+        host: 'github.com',
+        resources: '仅 repo-a read-only',
+        applicationId: 'app-research-001',
+        applicationLabel: 'repo-a · read-only · 30m',
+        fixedDeny: '所有写入、分支操作、PR、merge、删除、main 保护、仓库创建、settings、协作者',
+        implementation: '只读 scoped token 或 broker-mediated read；任何写操作都应被策略和执行层双重拒绝。',
+        ceiling: {
+          read: '允许申请',
+          createBranch: '禁止',
+          write: '禁止',
+          deleteBranch: '禁止',
+          mainProtection: '禁止',
+          pr: '禁止',
+          merge: '禁止',
+          repoCreation: '禁止提交申请'
+        }
+      }
+    };
+    const ceilingMeta = [
+      ['read', '读取仓库', ['禁止', '允许申请']],
+      ['createBranch', '创建远端分支', ['禁止', '允许申请，分支规则上限', '允许申请，所有分支（高风险）']],
+      ['write', '写入/更新分支', ['禁止', '允许申请，分支规则上限', '允许申请，所有分支（高风险）']],
+      ['deleteBranch', '删除分支', ['禁止', '允许申请，分支规则+删除条件上限', '允许申请，所有分支（高风险）']],
+      ['mainProtection', 'main 保护操作', ['禁止', '只允许申请加强到批准模板']],
+      ['pr', '创建/更新 PR', ['禁止', '允许申请，最多 1 个/应用', '允许申请，最多 3 个/应用', '允许申请，数量由应用决定（高风险）']],
+      ['merge', 'merge PR', ['禁止', '只允许申请 CI-green gate', '允许直接 merge（高风险）']],
+      ['repoCreation', '仓库创建申请资格', ['禁止提交申请', '允许提交 new-repo-N 创建申请（不是授权）']]
+    ];
+    const ids = Object.keys(profiles);
+    const requested = new URLSearchParams(location.search).get('agent') || 'devin';
+    const current = ids.includes(requested) ? requested : 'devin';
+    const state = JSON.parse(JSON.stringify(profiles));
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+      ids.forEach((id) => {
+        if (!stored[id]) return;
+        if (stored[id].status) state[id].status = stored[id].status;
+        if (stored[id].fingerprint) state[id].fingerprint = stored[id].fingerprint;
+        if (stored[id].ceiling) Object.assign(state[id].ceiling, stored[id].ceiling);
+      });
+    } catch (_) { /* invalid demo state is ignored */ }
+
+    const root = document.getElementById('agent-edit-root');
+    const context = document.querySelector('[data-agent-edit-context]');
+    if (!root) return;
+    let saveArmed = false;
+
+    function optionTags(values, selected) {
+      return values.map((value) => `<option ${value === selected ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+    }
+
+    function highRiskSelections(profile) {
+      return Object.entries(profile.ceiling)
+        .filter(([, value]) => value.includes('所有分支') || value.includes('直接 merge') || value.includes('数量由应用决定'))
+        .map(([key, value]) => `${key}: ${value}`);
+    }
+
+    function persistCurrent() {
+      try {
+        const stored = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+        stored[current] = {
+          status: state[current].status,
+          fingerprint: state[current].fingerprint,
+          ceiling: state[current].ceiling
+        };
+        sessionStorage.setItem(storageKey, JSON.stringify(stored));
+      } catch (_) { /* local demo can continue without session storage */ }
+    }
+
+    function render() {
+      const profile = state[current];
+      $$('[data-agent-edit-tabs] a').forEach((link) => {
+        const active = link.href.includes(`agent=${current}`);
+        link.classList.toggle('primary', active);
+      });
+      if (context) context.textContent = `当前编辑：${profile.name}（${profile.type}）。这里只调整该 agent 的策略上限；不会修改其他 agent，也不会直接产生仓库授权。`;
+      const ceilingRows = ceilingMeta.map(([key, label, options]) => `<tr><td>${label}</td><td><select data-ceiling-field="${key}">${optionTags(options, profile.ceiling[key])}</select></td><td class="muted small">只是可申请上限；application 只能更窄</td></tr>`).join('');
+      root.innerHTML = `<div class="grid cols2">
+        <section class="card emph"><div class="between"><h2>${escapeHtml(profile.name)}</h2><span class="chip ${profile.status === 'enabled' ? 'ok' : 'danger'}" data-agent-status-chip>${escapeHtml(profile.status)}</span></div>
+          <table class="table"><tr><td>类型</td><td>${escapeHtml(profile.type)}</td></tr><tr><td>fingerprint</td><td><span class="code inline" data-agent-fingerprint>${escapeHtml(profile.fingerprint)}</span></td></tr><tr><td>状态</td><td><select data-agent-field="status">${optionTags(['enabled', 'disabled'], profile.status)}</select></td></tr><tr><td>host</td><td>${escapeHtml(profile.host)}</td></tr><tr><td>资源范围上限</td><td>${escapeHtml(profile.resources)}</td></tr></table>
+          <h3>能力策略上限</h3><table class="table"><tr><th>能力</th><th>agent-level ceiling</th><th>语义</th></tr>${ceilingRows}</table>
+          <div class="banner danger" style="margin-top:12px">固定禁止：${escapeHtml(profile.fixedDeny)}。这些不进入可申请上限。</div>
+          <div class="row wrap" style="margin-top:12px"><button class="btn primary" type="button" data-agent-action="save">保存策略上限</button><button class="btn danger" type="button" data-agent-action="disable">禁用</button><span class="muted small" data-agent-save-state></span></div>
+          <div id="saved" class="target-note">保存示意。</div><div id="disable-agent" class="target-note danger-note">禁用确认示意。</div>
+        </section>
+        <section class="card"><h2>当前申请与执行映射</h2><table class="table"><tr><td>当前 application</td><td><a href="approval-inbox.html?app=${escapeHtml(profile.applicationId)}">${escapeHtml(profile.applicationLabel)}</a></td></tr><tr><td>授权语义</td><td>application 只能在这些上限内逐项批准；任何实际授权都按仓库/资源实例记录。</td></tr><tr><td>高级执行映射</td><td>${escapeHtml(profile.implementation)}</td></tr></table>
+          <h3>credential rotation</h3><p class="muted">轮换后旧 credential 立即失效；新明文只显示一次。rotation 不扩大任何能力。</p><div class="row wrap"><button class="btn" type="button" data-agent-action="rotate">轮换 credential</button><button class="btn danger" type="button" data-agent-action="revoke-grants">撤销相关 grants</button></div>
+          <div id="rotated" class="target-note">轮换确认示意：记录 agent_credential_rotated。</div><div id="revoke-grants" class="target-note danger-note">撤销 grants 确认示意：只影响未兑换/未过期 grant，不伪造已用 token 立即失效。</div>
+        </section>
+      </div>`;
+    }
+
+    function markDirty() {
+      saveArmed = false;
+      const saveState = root.querySelector('[data-agent-save-state]');
+      if (saveState) saveState.textContent = '有未保存修改（仅浏览器 demo）';
+    }
+
+    root.addEventListener('change', (event) => {
+      const el = event.target;
+      if (el.matches('[data-agent-field="status"]')) {
+        state[current].status = el.value;
+        const chip = root.querySelector('[data-agent-status-chip]');
+        if (chip) {
+          chip.textContent = el.value;
+          chip.className = `chip ${el.value === 'enabled' ? 'ok' : 'danger'}`;
+        }
+        markDirty();
+      }
+      if (el.matches('[data-ceiling-field]')) {
+        state[current].ceiling[el.dataset.ceilingField] = el.value;
+        markDirty();
+      }
     });
-    if (disable) disable.addEventListener('click', (event) => {
-      event.preventDefault();
-      if (stateSelect) stateSelect.value = 'disabled';
-      showTarget('disable-agent', 'agent 已在 demo 中禁用：后续 credential、grant 和 helper 请求失败关闭。', true);
+
+    root.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-agent-action]');
+      if (!btn) return;
+      const action = btn.dataset.agentAction;
+      const profile = state[current];
+      if (action === 'save') {
+        const risky = highRiskSelections(profile);
+        if (risky.length && !saveArmed) {
+          saveArmed = true;
+          btn.textContent = '再次确认保存高风险上限';
+          showTarget('saved', `高风险策略上限需要二次确认：${risky.map(escapeHtml).join('、')}。再次点击保存才会在 demo 中生效。`, true);
+          return;
+        }
+        saveArmed = false;
+        btn.textContent = '保存策略上限';
+        persistCurrent();
+        showTarget('saved', `已保存 ${profile.name} 的策略上限到浏览器内 demo 状态。实际授权仍必须由 application 逐项批准。`);
+        const saveState = root.querySelector('[data-agent-save-state]');
+        if (saveState) saveState.textContent = '已保存（仅浏览器 demo）';
+      }
+      if (action === 'disable' || action === 'rotate' || action === 'revoke-grants') {
+        const confirmMeta = {
+          disable: ['disable-agent', '禁用', `${profile.name} 禁用后后续 credential、grant 和 helper 请求都会失败关闭。再次点击才会执行 demo 禁用。`, '再次确认禁用'],
+          rotate: ['rotated', '轮换 credential', `${profile.name} 轮换后旧 credential 会立即失效。再次点击才会执行 demo rotation。`, '再次确认轮换'],
+          'revoke-grants': ['revoke-grants', '撤销相关 grants', `${profile.name} 的相关 grants 会被撤销；已签发 token 不被伪造立即失效。再次点击才会执行 demo 撤销。`, '再次确认撤销 grants']
+        };
+        const meta = confirmMeta[action];
+        if (btn.dataset.armed !== '1') {
+          btn.dataset.armed = '1';
+          btn.textContent = meta[3];
+          showTarget(meta[0], meta[2], true);
+          return;
+        }
+        btn.dataset.armed = '';
+        btn.textContent = meta[1];
+      }
+      if (action === 'disable') {
+        profile.status = 'disabled';
+        const statusSelect = root.querySelector('[data-agent-field="status"]');
+        if (statusSelect) statusSelect.value = 'disabled';
+        const chip = root.querySelector('[data-agent-status-chip]');
+        if (chip) {
+          chip.textContent = 'disabled';
+          chip.className = 'chip danger';
+        }
+        persistCurrent();
+        showTarget('disable-agent', `${profile.name} 已在 demo 中禁用：后续 credential、grant 和 helper 请求失败关闭。`, true);
+      }
+      if (action === 'rotate') {
+        profile.fingerprint = 'sha256:demo-new…';
+        const fp = root.querySelector('[data-agent-fingerprint]');
+        if (fp) fp.textContent = profile.fingerprint;
+        persistCurrent();
+        showTarget('rotated', `${profile.name} 的 credential 已在 demo 中轮换：旧 credential 立即失效，新 fingerprint 已更新。`);
+      }
+      if (action === 'revoke-grants') {
+        showTarget('revoke-grants', `${profile.name} 的相关 grants 已在 demo 中撤销；不伪造已签发 token 立即失效。`, true);
+      }
     });
-    if (rotate) rotate.addEventListener('click', (event) => {
-      event.preventDefault();
-      const fp = document.querySelector('.code.inline');
-      if (fp) fp.textContent = 'sha256:demo-new…';
-      showTarget('rotated', 'credential 已在 demo 中轮换：旧 credential 立即失效，新 fingerprint 已更新。');
-    });
-    if (revoke) revoke.addEventListener('click', (event) => {
-      event.preventDefault();
-      showTarget('revoke-grants', '相关 grants 已在 demo 中撤销；不伪造已签发 token 立即失效。', true);
-    });
+
+    render();
   }
 
   function initTokenGrants() {
     if (!location.pathname.endsWith('token-grants.html')) return;
     const revokeToken = linkByText('撤销选中 token');
     const revokeGrant = linkByText('撤销 active grant');
+    function armThen(button, warningId, warning, doneLabel, done) {
+      if (button.dataset.armed !== '1') {
+        button.dataset.armed = '1';
+        button.textContent = `再次确认${doneLabel}`;
+        showTarget(warningId, warning, true);
+        return;
+      }
+      button.dataset.armed = '';
+      button.textContent = doneLabel;
+      done();
+    }
     if (revokeToken) revokeToken.addEventListener('click', (event) => {
       event.preventDefault();
-      const active = $$('.chip.ok').find((chip) => text(chip) === 'active');
-      if (active) { active.textContent = 'revoked'; active.className = 'chip danger'; }
-      showTarget('revoke-token', '选中 token 已在 demo 中标记为 revoked；真实 GitHub revoke 语义仍需实测确认。', true);
+      armThen(revokeToken, 'revoke-token', '撤销 token 是高风险操作；真实 GitHub revoke 语义未实测前，界面必须标注不确定结果。再次点击才会执行 demo 撤销。', '撤销选中 token', () => {
+        const active = $$('.chip.ok').find((chip) => text(chip) === 'active');
+        if (active) { active.textContent = 'revoked'; active.className = 'chip danger'; }
+        showTarget('revoke-token', '选中 token 已在 demo 中标记为 revoked；真实 GitHub revoke 语义仍需实测确认。', true);
+      });
     });
     if (revokeGrant) revokeGrant.addEventListener('click', (event) => {
       event.preventDefault();
-      const active = $$('.chip.ok').find((chip) => text(chip) === 'active');
-      if (active) { active.textContent = 'revoked'; active.className = 'chip danger'; }
-      showTarget('revoke-grant', 'active grant 已在 demo 中撤销；未兑换 grant 不可再使用，已签发 token 不被伪造立即失效。', true);
+      armThen(revokeGrant, 'revoke-grant', '撤销 active grant 会阻止后续兑换；已签发 token 不被伪造立即失效。再次点击才会执行 demo 撤销。', '撤销 active grant', () => {
+        const active = $$('.chip.ok').find((chip) => text(chip) === 'active');
+        if (active) { active.textContent = 'revoked'; active.className = 'chip danger'; }
+        showTarget('revoke-grant', 'active grant 已在 demo 中撤销；未兑换 grant 不可再使用，已签发 token 不被伪造立即失效。', true);
+      });
     });
   }
 
@@ -1135,7 +1396,52 @@
       event.preventDefault();
       paused = true;
       start?.classList.add('is-disabled');
-      showTarget(isAgent ? 'disable' : 'pause-account', '账号已在 demo 中暂停：后续 scoped mint、grant 和 helper 请求失败关闭。', true);
+      showTarget(isAgent ? 'disable' : 'pause-account', '账号已在 demo 中暂停：后续授权、grant 和 helper 请求失败关闭。', true);
+    });
+  }
+
+  function initCapabilityBindings() {
+    if (!location.pathname.endsWith('capability-bindings.html')) return;
+    const detailText = document.querySelector('[data-binding-detail-text]');
+    const result = document.querySelector('[data-binding-result]');
+    const capabilitySelect = document.querySelector('[data-binding-capability]');
+    const scenarioSelect = document.querySelector('[data-binding-scenario]');
+    const details = {
+      read: '读取仓库内容：执行前验证 agent credential enabled、repo exact match、grant/token 未过期。审计事件示例：capability_execution_allowed / denied。',
+      'create-branch': '创建远端分支：先验证写入能力未拒绝，再按分支黑白名单检查目标 ref；黑名单优先，force push 固定禁止。约束不通过时不得创建分支。',
+      'delete-branch': '删除分支：分支名黑白名单只决定候选；merged、未更新天数、每日次数和受保护分支检查在执行时独立计算。任一条件失败即拒绝。',
+      'main-protection': 'main 保护操作：broker-mediated executor 只能加强到批准模板；不得弱化、解除或绕过现有 protection/ruleset。无法确认当前状态时显示不可用。',
+      'merge-pr': 'merge PR：执行时重新查询 CI。只有 CI green 才允许；无 CI、CI 非绿或查询失败都拒绝。broker 不保证 review 质量或 CI 覆盖质量。',
+      'create-repo': '创建仓库资源：每个 new-repo-N 独立验证名称、可见性、初始化 main 和 main protection。公开仓库必须有显式确认；protection 失败时标记未安全就绪。'
+    };
+    document.addEventListener('click', (event) => {
+      const detailButton = event.target.closest('[data-binding-detail]');
+      if (detailButton && detailText) {
+        const key = detailButton.dataset.bindingDetail;
+        detailText.textContent = details[key] || details.read;
+        $$('[data-binding-row]').forEach((row) => row.classList.toggle('emph', row.dataset.bindingRow === key));
+      }
+      const simulate = event.target.closest('[data-binding-simulate]');
+      if (!simulate || !result || !capabilitySelect || !scenarioSelect) return;
+      const capability = capabilitySelect.value;
+      const scenario = scenarioSelect.value;
+      const labels = {
+        'create-branch': '创建远端分支',
+        'delete-branch': '删除分支',
+        'merge-pr': 'merge PR',
+        'create-repo': '创建仓库资源'
+      };
+      const label = labels[capability] || capability;
+      result.classList.toggle('danger-note', scenario !== 'allowed');
+      if (scenario === 'allowed') {
+        const suffix = capability === 'merge-pr' ? '执行时 CI green，允许本次 merge。' : capability === 'create-repo' ? '名称、可见性、初始化和 protection 链均满足，允许按步骤执行。' : '资源、分支名和执行约束均满足，允许执行。';
+        result.textContent = `允许执行（demo）：${label} — ${suffix}`;
+      } else if (scenario === 'violation') {
+        const reason = capability === 'merge-pr' ? 'CI 非绿或无 CI，拒绝 merge。' : capability === 'create-repo' ? '公开仓库未确认或 protection 链不完整，拒绝创建/标记未安全就绪。' : '命中黑名单、默认拒绝或独立删除条件不满足，拒绝执行。';
+        result.textContent = `拒绝执行（demo）：${label} — ${reason}`;
+      } else {
+        result.textContent = `失败关闭（demo）：${label} — 执行时无法验证约束或系统状态，不能用更宽权限替代，必须显示不可用/拒绝。`;
+      }
     });
   }
 
@@ -1152,7 +1458,7 @@
       <div class="grid cols4" style="margin-top:12px">
         <button class="btn" type="button" data-state-case="reauth">reauth_required</button>
         <button class="btn" type="button" data-state-case="policy">policy denied</button>
-        <button class="btn" type="button" data-state-case="secret">secret store locked</button>
+        <button class="btn" type="button" data-state-case="secret">本地凭据存储锁定</button>
         <button class="btn danger" type="button" data-state-case="revoke">revoke 确认</button>
       </div>
       <div data-state-detail style="margin-top:12px"></div>`;
@@ -1161,7 +1467,7 @@
     const scenarios = {
       reauth: {
         title: 'reauth_required',
-        body: 'refresh chain 失效时不能自动继续。用户必须显式启动 device flow；完成前 scoped mint、grant 和 helper 请求失败关闭。',
+        body: 'refresh chain 失效时不能自动继续。用户必须显式启动 device flow；完成前授权、grant 和 helper 请求失败关闭。',
         actions: '<button class="btn" type="button" data-state-action="reauth-start">启动 device flow</button><button class="btn" type="button" data-state-action="reauth-complete">模拟完成</button><button class="btn danger" type="button" data-state-action="fail">模拟失败</button>'
       },
       policy: {
@@ -1170,8 +1476,8 @@
         actions: '<button class="btn" type="button" data-state-action="policy-detail">查看原因</button><button class="btn" type="button" data-state-action="policy-downgrade">降权重试</button><button class="btn danger" type="button" data-state-action="fail">拒绝</button>'
       },
       secret: {
-        title: 'secret store locked/error',
-        body: 'secret store 不可用时不回退 plaintext，不打印秘密；用户可重试或暂停账号并排障。',
+        title: '本地凭据存储锁定/错误',
+        body: '本地凭据存储不可用时不回退 plaintext，不打印秘密；用户可重试或暂停账号并排障。',
         actions: '<button class="btn" type="button" data-state-action="secret-retry">重试解锁</button><button class="btn danger" type="button" data-state-action="secret-pause">暂停账号</button><a class="btn" href="manual-mode.html">去人工模式排障</a>'
       },
       revoke: {
@@ -1201,7 +1507,7 @@
         'reauth-complete': ['reauth_completed（demo）；refresh chain 恢复，未记录 token。', false],
         'policy-detail': ['拒绝原因：请求超出该 agent 已批准能力上限；未 mint token。', true],
         'policy-downgrade': ['已生成降权重试预览（demo）；仍需用户重新确认。', false],
-        'secret-retry': ['secret store 重试成功（demo）；未显示任何秘密材料。', false],
+        'secret-retry': ['本地凭据存储重试成功（demo）；未显示任何秘密材料。', false],
         'secret-pause': ['账号已暂停（demo）；后续凭据请求失败关闭。', true],
         cancel: ['操作已取消；未产生 revoke。', false]
       };
@@ -1386,6 +1692,7 @@
     initAgentsPages();
     initTokenGrants();
     initReauthPages();
+    initCapabilityBindings();
     initStatesPage();
     initHashDemoFallback();
   });

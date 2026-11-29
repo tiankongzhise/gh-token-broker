@@ -15,23 +15,27 @@
     <nav class="mode" aria-label="模式切换"><a href="dashboard.html">Agent 审批模式</a><span class="on">人工模式</span></nav>
   </header>
   <div class="shell">
-    <nav class="nav" aria-label="主导航"><a class="on" href="github-apps.html">GitHub Apps</a><a class="" href="agents.html">Agents</a><a class="" href="token-grants.html">Token / Grants</a><a class="" href="audit-manual.html">Audit</a><a class="" href="settings-manual.html">Settings</a></nav>
+    <nav class="nav" aria-label="主导航"><a class="on" href="github-apps.html">GitHub Apps</a><a class="" href="capability-bindings.html">Capability Bindings</a><a class="" href="agents.html">Agents</a><a class="" href="token-grants.html">Token / Grants</a><a class="" href="audit-manual.html">Audit</a><a class="" href="settings-manual.html">Settings</a></nav>
     <main class="main">
       <div class="pagehead">
         <div>
           <div class="eyebrow">Manual Mode</div>
           <h1>人工模式总览</h1>
-          <div class="sub">高级管理界面，侧栏始终停留在人工模式；不会因为在人工模式点击 Audit 或 Settings 而跳回 Agent 模式。</div>
+          <div class="sub">高级管理界面。它与 Agent 审批模式使用同一套 agent / resource / capability / constraints 授权模型，只是额外暴露策略上限、执行绑定、grant/token 和审计细节。</div>
         </div>
       </div>
 
-<div class="grid cols2">
-  <a class="card linkcard" href="github-apps.html"><h2>GitHub Apps</h2><p class="muted">App client id、授权账号、refresh chain 状态和 secret ref 元数据。</p></a>
-  <a class="card linkcard" href="agents.html"><h2>Agents</h2><p class="muted">agent credential fingerprint、启用状态和策略入口。</p></a>
-  <a class="card linkcard" href="token-grants.html"><h2>Token / Grants</h2><p class="muted">scoped token inventory、grant lifecycle、revoke 与过期状态。</p></a>
-  <a class="card linkcard" href="audit-manual.html"><h2>Audit</h2><p class="muted">完整审计筛选、导出与排障入口。</p></a>
+<div class="banner info">人工模式不是另一套过时授权模型：Agent 审批模式负责“用户批准什么”，人工模式负责“策略上限、内部执行绑定、凭据生命周期和排障”。两者示例 agent、application 和能力语义保持一致。</div>
+<div class="grid cols2" style="margin-top:16px">
+  <a class="card linkcard" href="github-apps.html"><h2>GitHub Apps</h2><p class="muted">App client id、授权账号、refresh chain 状态和 secret ref 元数据。</p><span class="chip">身份来源</span></a>
+  <a class="card linkcard" href="capability-bindings.html"><h2>Capability Bindings</h2><p class="muted">用户层能力到 scoped token、broker executor、ruleset/protection 依赖和 no-bypass 边界的映射。</p><span class="chip warn">授权模型桥接</span></a>
+  <a class="card linkcard" href="agents.html"><h2>Agents</h2><p class="muted">Devin、Local CLI、Research Bot 等独立 credential、策略上限和申请入口。</p><span class="chip warn">多 agent 示例</span></a>
+  <a class="card linkcard" href="token-grants.html"><h2>Token / Grants</h2><p class="muted">按 agent、resource、capability 和约束查看 grant/token 生命周期。</p><span class="chip">执行凭据</span></a>
+  <a class="card linkcard" href="audit-manual.html"><h2>Audit</h2><p class="muted">完整审计筛选、导出与排障入口。</p><span class="chip">排障</span></a>
+  <a class="card linkcard" href="settings-manual.html"><h2>Settings</h2><p class="muted">本地服务、安全默认值和高风险策略上限。</p><span class="chip">高级设置</span></a>
 </div>
-<div class="banner info" style="margin-top:16px">人工模式是高级路径，不改变默认审批优先 UX；秘密值永不显示。</div>
+<div class="card" style="margin-top:16px"><h2>与审批模式的同一条链路</h2><table class="table"><tr><th>阶段</th><th>用户可见事实</th><th>人工模式补充</th></tr><tr><td>application</td><td>agent 对哪些资源，在什么约束下，能做什么</td><td>application id、agent 自述、机器可读 diff</td></tr><tr><td>approval decision</td><td>批准/拒绝/自定义子集</td><td>策略上限是否允许该申请、是否触发高风险确认</td></tr><tr><td>grant/token</td><td>一次性、短寿命、只能在被批准范围内使用</td><td>hash prefix、redeem 状态、expiry、revoke 语义</td></tr><tr><td>execution</td><td>能力不可绕过；无法满足则失败关闭</td><td>scoped token / broker executor / protection/ruleset 依赖映射</td></tr><tr><td>audit</td><td>谁批准了什么</td><td>correlation id、错误码、脱敏 metadata、导出</td></tr></table></div>
+<div class="banner danger" style="margin-top:16px">秘密值永不显示；人工模式可以展示实现映射，但不得把 agent-wide 仓库创建或 main 保护误解为实际授权。</div>
 
     </main>
   </div>

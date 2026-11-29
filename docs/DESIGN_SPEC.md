@@ -32,7 +32,7 @@
 |---|---|---|
 | Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、最近事件均可点击 |
 | 生成授权码 | [authorization-code.html](../design/high-fidelity/authorization-code.html) | 一次性/短寿命/用途限制/撤销状态 |
-| Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 申请列表、风险详情、agent 自述理由/必要性/边界、全部/部分/拒绝入口 |
+| Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 三个独立申请/agent 示例、按 application 切换详情、风险差异、agent 自述理由/必要性/边界、批准/拒绝入口 |
 | 部分批准与能力授权 | [partial-approval.html](../design/high-fidelity/partial-approval.html) | 统一审批摘要、agent 申请说明、仓库/资源级能力摘要、子配置入口与最终决定 |
 | 仓库能力子配置 | [repo-capabilities.html](../design/high-fidelity/repo-capabilities.html) | repo-a/repo-b/repo-c 独立能力矩阵、仓库间快速切换、创建远端分支/main 保护、申请理由/必要性/边界、PR 数量与 merge 门禁 |
 | 仓库创建与 main 保护 | [repository-bootstrap.html](../design/high-fidelity/repository-bootstrap.html) | new-repo-1 资源实例的本地 git 创建远端仓库、初始推送、main 保护、链式依赖与失败状态 |
@@ -45,13 +45,14 @@
 
 | 页面 | 文件 | 评审重点 |
 |---|---|---|
-| 人工模式总览 | [manual-mode.html](../design/high-fidelity/manual-mode.html) | 高级模块入口与模式边界 |
+| 人工模式总览 | [manual-mode.html](../design/high-fidelity/manual-mode.html) | 与审批模式同一 agent/resource/capability/constraints 心智的高级模块入口与边界 |
 | GitHub Apps | [github-apps.html](../design/high-fidelity/github-apps.html) | App 元数据、secret ref、refresh chain、添加 App 表单示意 |
 | GitHub App 重新授权 | [reauth-manual.html](../design/high-fidelity/reauth-manual.html) | 人工模式内完成显式 reauth，不跳回审批模式 |
-| Agents | [agents.html](../design/high-fidelity/agents.html) | credential fingerprint、状态、编辑入口 |
-| 编辑 Agent | [agents-edit.html](../design/high-fidelity/agents-edit.html) | 策略编辑、禁用、rotation、撤销 grants |
-| Token / Grants | [token-grants.html](../design/high-fidelity/token-grants.html) | scoped token inventory、grant lifecycle、revoke 语义区分 |
-| Audit | [audit-manual.html](../design/high-fidelity/audit-manual.html) | 完整筛选、导出脱敏审计、跨对象排障 |
+| Capability Bindings | [capability-bindings.html](../design/high-fidelity/capability-bindings.html) | 用户层能力到内部执行绑定、no-bypass、fail-closed 模拟 |
+| Agents | [agents.html](../design/high-fidelity/agents.html) | Devin / Local CLI / Research 三个独立示例、credential fingerprint、状态、正确编辑入口 |
+| 编辑 Agent | [agents-edit.html](../design/high-fidelity/agents-edit.html) | 按 `?agent=` 加载独立上下文、策略上限、禁用、rotation、撤销 grants |
+| Token / Grants | [token-grants.html](../design/high-fidelity/token-grants.html) | scoped token inventory、grant lifecycle、revoke 语义区分、能力与约束摘要 |
+| Audit | [audit-manual.html](../design/high-fidelity/audit-manual.html) | 完整筛选、导出脱敏审计、application→approval→binding→grant/token 链式排障 |
 | Settings | [settings-manual.html](../design/high-fidelity/settings-manual.html) | 本地服务、安全默认值、高风险变更确认 |
 
 ## 3. 视觉与交互原则
@@ -119,13 +120,19 @@ Agent 审批模式只呈现一套统一问题：
 
 ### 4.6 高级模式边界
 
-人工/高级模式可以展示内部实现映射、operation id、token permission mapping、ruleset/protection 依赖和机器审计详情；Agent 审批模式不得出现这些实现术语。
+人工/高级模式必须与 Agent 审批模式共享同一套 `agent / resource / capability / constraints` 心智。它不是第二套审批系统，也不能退回旧的“仓库 + profile/permission matrix”模型；它只补充普通审批不该暴露的执行与运维细节：agent 策略上限、credential lifecycle、capability execution binding、scoped token/grant、链式审计和重新授权。
+
+高级模式的 Agents 示例必须与 approval inbox 保持独立且一致：Devin Coding Agent、Local CLI Agent、Research Bot 是三个不同 agent；点击 Local CLI Agent 只能进入 `agents-edit.html?agent=local-cli` 的本地 CLI 上下文，不能回退或误跳到 Devin。编辑页调整的是 agent 可申请的策略上限，不会直接授权任何仓库；真正授权仍由每个 application 在 resource/capability 层决定。
+
+Approval inbox 也必须按 application 显示独立上下文。三个示例至少应覆盖：Devin 的多仓库写申请、Local CLI 的窄范围写申请、Research Bot 的只读申请；风险等级、资源、能力、约束、自述理由/必要性/边界和批准摩擦不得复用同一份 Devin 详情。`partial-approval.html` 仍是 Devin 复杂申请的统一配置页，不能当作所有 agent 的通用申请详情。
+
+`capability-bindings.html` 用于解释用户层能力如何映射到内部执行：每个可执行 capability 必须有 binding；binding 必须重新检查 application decision、resource、capability、constraints 和 grant/token 状态；缺 binding、约束无法验证或状态不一致时必须 fail closed。该页还提供 no-bypass 模拟，但只用于设计评审。
 
 这是对低保真和前一版高保真授权页的范式修正；它仍然是设计提案，最终形态待用户审核并反向冻结 CR-0003。
 
 ### 4.7 本地交互 demo 范围
 
-当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、申请批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、agent 状态/rotation、token/grant revoke 和 reauth device flow 状态模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计。
+当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认和 reauth device flow 状态模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计。
 
 ## 5. 与低保真基线的保持关系
 

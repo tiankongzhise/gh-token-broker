@@ -21,14 +21,14 @@
         <div>
           <div class="eyebrow">Safety States</div>
           <h1>异常状态与危险确认</h1>
-          <div class="sub">集中展示空、错误、reauth、policy denied、secret store 和 revoke 的设计语言。</div>
+          <div class="sub">集中展示空、错误、reauth、policy denied、本地凭据存储和 revoke 的设计语言。</div>
         </div>
       </div>
 
 <div class="grid cols2">
   <div class="card"><h2>空状态</h2><div class="empty">暂无待审批申请<br><a class="btn primary" href="authorization-code.html" style="margin-top:10px;display:inline-block">生成授权码</a></div></div>
   <div class="card"><h2>policy denied</h2><div class="banner danger">agent 请求超出批准边界的仓库资源操作。系统拒绝该请求，未创建授权。</div><a class="btn" href="audit-agent.html">查看审计</a></div>
-  <div class="card"><h2>secret store 错误</h2><div class="banner danger">无法解密 refresh token。不会回退到 plaintext，也不会请求 parent token。</div><a class="btn" href="manual-mode.html">去人工模式排障</a></div>
+  <div class="card"><h2>本地凭据存储错误</h2><div class="banner danger">无法解密 refresh token。不会回退到 plaintext，也不会请求 parent token。</div><a class="btn" href="manual-mode.html">去人工模式排障</a></div>
   <div class="card"><h2>revoke 确认</h2><p class="muted">区分 grant revoke 与 token revoke；grant revoke 不代表已签发 GitHub token 立即失效。</p><a class="btn danger" href="token-grants.html#revoke-token">查看 token revoke 确认</a></div>
 </div>
 
