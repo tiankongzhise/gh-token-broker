@@ -149,19 +149,22 @@
   }
 
   function bootstrapVisibility(config) {
-    return config.visibility === '公开' ? '公开（已显式确认）' : '私有';
+    if (config.visibility !== '公开') return '私有';
+    return config.publicConfirmed ? '公开（已显式确认）' : '公开（未确认）';
   }
 
   function summarizeBootstrapConfig(config) {
-    const create = config.createDecision && config.createDecision.includes('拒绝') ? '拒绝创建' : '允许创建';
-    const protect = config.protectDecision && config.protectDecision.includes('拒绝') ? '拒绝' : '允许加强';
+    const createDenied = config.createDecision && config.createDecision.includes('拒绝');
+    const create = createDenied ? '拒绝创建' : '允许创建';
+    const protect = createDenied ? '不适用' : (config.protectDecision && config.protectDecision.includes('拒绝') ? '拒绝' : '允许加强');
     return `${config.name || '(未命名)'}；${bootstrapVisibility(config)}；创建：${create}；main保护：${protect}`;
   }
 
   function updateNewRepoResourceDisplays() {
     const config = loadBootstrapConfig();
-    const create = config.createDecision && config.createDecision.includes('拒绝') ? '拒绝' : '允许';
-    const protect = config.protectDecision && config.protectDecision.includes('拒绝') ? '拒绝' : '允许加强到批准模板';
+    const createDenied = config.createDecision && config.createDecision.includes('拒绝');
+    const create = createDenied ? '拒绝' : '允许';
+    const protect = createDenied ? '不适用' : (config.protectDecision && config.protectDecision.includes('拒绝') ? '拒绝' : '允许加强到批准模板');
     $$('[data-new-repo-resource]').forEach((row) => {
       const name = row.querySelector('[data-new-repo-name]');
       const visibility = row.querySelector('[data-new-repo-visibility]');
@@ -1283,6 +1286,10 @@
       const invalidConfig = Boolean(invalidName || publicMissing);
       controls[0].disabled = false;
       const createDenied = controls[0].value.includes('拒绝');
+      if (createDenied) {
+        controls[1].value = '拒绝';
+        controls[2].value = '拒绝';
+      }
       const chainUnavailable = invalidConfig || createDenied;
       controls[1].disabled = chainUnavailable;
       controls[2].disabled = chainUnavailable;
