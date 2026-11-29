@@ -21,14 +21,15 @@
         <div>
           <div class="eyebrow">Repository Capability Configuration</div>
           <h1>仓库能力子配置</h1>
-          <div class="sub">在同一个子配置页中切换 repo-a/repo-b/repo-c，分别调整能力矩阵；保存后返回统一审批页，不形成第二次审批。</div>
+          <div class="sub">在同一个子配置页中切换 repo-a/repo-b/repo-c，分别调整能力矩阵；待创建仓库也作为独立资源实例配置。保存后返回统一审批页，不形成第二次审批。</div>
         </div>
       </div>
 
 <div class="row wrap" style="margin-bottom:12px"><button class="btn primary" type="button" data-repo-action="save-all">保存全部并返回权限配置</button><a class="btn" href="partial-approval.html#repository-capabilities">放弃更改并返回</a><a class="btn ghost" href="approval-inbox.html">返回 approval inbox</a></div>
-<div class="banner info">该页面是统一审批的子配置页。顶部仓库切换不离开页面，避免在 repo-a/repo-c 之间长距离滚动；每个仓库的申请说明、授权决定、能力矩阵、PR 数量和 merge 门禁都独立保存为浏览器内 demo 状态。</div>
+<div class="banner info">该页面是统一审批的子配置页。顶部仓库切换不离开页面，避免在 repo-a/repo-c 之间长距离滚动；每个仓库的申请说明、授权决定、远端分支创建、main 保护、能力矩阵、PR 数量和 merge 门禁都独立保存为浏览器内 demo 状态。</div>
 <div class="card" style="margin-top:16px"><h2>仓库切换</h2><div class="row wrap" data-repo-tabs><span class="muted small">正在加载仓库切换…</span></div><div class="muted small" style="margin-top:8px">切换仓库不会丢失本页面内未保存修改；只有点击保存后才会写入当前浏览器标签页的 demo 状态。</div></div>
 <div id="repo-capability-editor" style="margin-top:16px"><section class="card emph"><h2>正在加载仓库能力编辑器…</h2></section></div>
+<div class="card" id="new-repository-resources" style="margin-top:16px"><div class="between"><h2>待创建仓库资源</h2><span class="chip danger">高风险 · 逐资源授权</span></div><div class="banner info">创建仓库不是 agent-wide 权限。每个待创建仓库都是独立资源实例；仓库名、可见性、初始化 main 和 main 保护只作用于该实例。若 agent 需要多个仓库，application 必须列出多个资源实例，不能用一个泛化数量上限隐式覆盖。</div><table class="table" style="margin-top:12px"><tr><th>资源实例</th><th>仓库名</th><th>可见性</th><th>创建决定</th><th>main 保护</th><th>配置</th></tr><tr data-new-repo-resource="new-repo-1"><td>octo/new-repo-1</td><td data-new-repo-name>agent-exp-new-project</td><td data-new-repo-visibility>私有</td><td data-new-repo-create>允许</td><td data-new-repo-protect>允许加强到批准模板</td><td><a class="btn" href="repository-bootstrap.html?resource=new-repo-1">配置该仓库</a></td></tr></table><div class="muted small" style="margin-top:8px">示例只列出一个待创建实例；真实 UI 应要求每个实例都有独立名称、可见性和保护决策。</div></div>
 <div id="repo-cap-save-error" class="target-note danger-note">保存错误会在这里显示。</div>
 
     </main>

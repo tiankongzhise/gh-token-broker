@@ -10,15 +10,16 @@
   const escapeHtml = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const BRANCH_STORAGE_KEY = 'gtbDemoBranchRules';
   const BOOTSTRAP_STORAGE_KEY = 'gtbDemoBootstrapConfig';
-  const BOOTSTRAP_DECISIONS_KEY = 'gtbDemoBootstrapDecisions';
 
   const REPO_CAP_STORAGE_KEY = 'gtbDemoRepoCapabilities';
   const REPO_CAP_DEFAULTS = {
     'repo-a': {
       decision: '批准并使用自定义子集',
       read: '允许',
+      createBranch: '按分支黑白名单限制',
       write: '按分支黑白名单限制',
       deleteBranch: '按分支规则和删除条件限制',
+      mainProtection: '允许加强到批准模板',
       pr: '允许',
       prLimit: '3',
       merge: '禁止',
@@ -28,8 +29,10 @@
     'repo-b': {
       decision: '拒绝',
       read: '拒绝',
+      createBranch: '拒绝',
       write: '拒绝',
       deleteBranch: '拒绝',
+      mainProtection: '拒绝',
       pr: '拒绝',
       prLimit: '1',
       merge: '禁止',
@@ -39,8 +42,10 @@
     'repo-c': {
       decision: '批准并使用自定义子集',
       read: '允许',
+      createBranch: '拒绝',
       write: '按分支黑白名单限制',
       deleteBranch: '拒绝',
+      mainProtection: '拒绝',
       pr: '允许',
       prLimit: '1',
       merge: '仅 CI 绿；无 CI 禁止',
@@ -100,6 +105,7 @@
       const value = Number(caps.prLimit);
       if (!Number.isInteger(value) || value < 1) errors.push('打开 PR 数量上限必须是大于等于 1 的整数');
     }
+    if (caps.write === '拒绝' && caps.createBranch !== '拒绝') errors.push('写入分支被拒绝时，创建远端分支也必须拒绝');
     return errors;
   }
 
@@ -113,13 +119,61 @@
   function summarizeRepoCaps(caps) {
     if (!caps || caps.decision.includes('拒绝')) return '无能力，不创建授权';
     const pr = caps.pr === '允许' ? `PR≤${caps.prLimit}` : 'PR拒绝';
-    return `写：${shortCapValue(caps.write)}；删：${shortCapValue(caps.deleteBranch)}；${pr}；merge：${caps.merge}`;
+    const protection = caps.mainProtection && caps.mainProtection.includes('允许') ? '允许加强' : '拒绝';
+    return `建支：${shortCapValue(caps.createBranch)}；写：${shortCapValue(caps.write)}；删：${shortCapValue(caps.deleteBranch)}；main保护：${protection}；${pr}；merge：${caps.merge}`;
   }
 
   function repoDecisionMeta(caps) {
     if (!caps || caps.decision.includes('拒绝')) return { label: '拒绝', kind: 'danger' };
     if (caps.decision.includes('按申请上限')) return { label: '按申请上限', kind: 'danger' };
     return { label: '自定义子集', kind: 'warn' };
+  }
+
+  const BOOTSTRAP_DEFAULTS = {
+    resourceId: 'new-repo-1',
+    name: 'agent-exp-new-project',
+    visibility: '私有',
+    publicConfirmed: false,
+    createDecision: '允许',
+    initializeDecision: '允许',
+    protectDecision: '允许'
+  };
+
+  function loadBootstrapConfig() {
+    const config = Object.assign({}, BOOTSTRAP_DEFAULTS);
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(BOOTSTRAP_STORAGE_KEY) || 'null');
+      if (stored) Object.assign(config, stored);
+    } catch (_) { /* invalid demo state is ignored */ }
+    return config;
+  }
+
+  function bootstrapVisibility(config) {
+    return config.visibility === '公开' ? '公开（已显式确认）' : '私有';
+  }
+
+  function summarizeBootstrapConfig(config) {
+    const create = config.createDecision && config.createDecision.includes('拒绝') ? '拒绝创建' : '允许创建';
+    const protect = config.protectDecision && config.protectDecision.includes('拒绝') ? '拒绝' : '允许加强';
+    return `${config.name || '(未命名)'}；${bootstrapVisibility(config)}；创建：${create}；main保护：${protect}`;
+  }
+
+  function updateNewRepoResourceDisplays() {
+    const config = loadBootstrapConfig();
+    const create = config.createDecision && config.createDecision.includes('拒绝') ? '拒绝' : '允许';
+    const protect = config.protectDecision && config.protectDecision.includes('拒绝') ? '拒绝' : '允许加强到批准模板';
+    $$('[data-new-repo-resource]').forEach((row) => {
+      const name = row.querySelector('[data-new-repo-name]');
+      const visibility = row.querySelector('[data-new-repo-visibility]');
+      const createCell = row.querySelector('[data-new-repo-create]');
+      const protectCell = row.querySelector('[data-new-repo-protect]');
+      if (name) name.textContent = config.name || '(未命名)';
+      if (visibility) visibility.textContent = bootstrapVisibility(config);
+      if (createCell) createCell.textContent = create;
+      if (protectCell) protectCell.textContent = protect;
+    });
+    const overview = document.querySelector('[data-bootstrap-overview]');
+    if (overview) overview.textContent = summarizeBootstrapConfig(config);
   }
 
   function rowByLabel(root, label) {
@@ -201,75 +255,8 @@
       });
     }
 
-    function initRepositoryManagement() {
-      const section = document.getElementById('repository-management');
-      if (!section) return;
-      const createRow = rowByLabel(section, '创建仓库');
-      const protectRow = rowByLabel(section, '为新仓库保护 main');
-      const existingRow = rowByLabel(section, '为既有仓库保护 main');
-      if (!createRow || !protectRow || !existingRow) return;
-      const createSel = createRow.cells[3].querySelector('select');
-      const protectSel = protectRow.cells[3].querySelector('select');
-      const existingSel = existingRow.cells[3].querySelector('select');
-      let note = section.querySelector('[data-mgmt-note]');
-      if (!note) {
-        note = document.createElement('div');
-        note.dataset.mgmtNote = '1';
-        note.className = 'target-note';
-        note.style.display = 'block';
-        section.querySelector('table').after(note);
-      }
-      function update() {
-        const createDenied = createSel.value.includes('拒绝');
-        protectSel.disabled = createDenied;
-        createRow.cells[4].textContent = createDenied ? '禁止创建仓库' : 'agent 可请求创建；不能删除';
-        protectRow.cells[4].textContent = createDenied ? '创建被拒绝后不可用' : protectSel.value.includes('拒绝') ? '仓库存在但未安全就绪' : 'main 默认受保护';
-        if (createDenied) {
-          note.className = 'target-note danger-note';
-          note.textContent = '创建仓库被拒绝后，“为新仓库保护 main”作为后续步骤自动禁用。';
-        } else if (protectSel.value.includes('拒绝')) {
-          note.className = 'target-note danger-note';
-          note.textContent = '高风险：允许创建仓库但拒绝保护 main 时，仓库不得被视为安全就绪；写 main 能力必须保持不可用。';
-        } else if (existingSel.value.includes('允许')) {
-          note.className = 'target-note danger-note';
-          note.textContent = '为既有仓库修改 protection 是高风险操作：只允许加强到批准模板，且必须先读取当前状态。';
-        } else {
-          note.className = 'target-note';
-          note.textContent = '当前链式授权一致：创建仓库后必须为本次创建的仓库保护 main。';
-        }
-        try {
-          sessionStorage.setItem(BOOTSTRAP_DECISIONS_KEY, JSON.stringify({ createDecision: createSel.value, protectDecision: protectSel.value }));
-        } catch (_) { /* local demo can continue without session storage */ }
-      }
-      section.addEventListener('change', update);
-      update();
-    }
-
     function applySavedSubconfigs() {
-      const management = document.getElementById('repository-management');
-      if (management) {
-        let bootstrap = null;
-        try { bootstrap = JSON.parse(sessionStorage.getItem(BOOTSTRAP_STORAGE_KEY) || 'null'); } catch (_) { bootstrap = null; }
-        if (bootstrap) {
-          const createRow = rowByLabel(management, '创建仓库');
-          const protectRow = rowByLabel(management, '为新仓库保护 main');
-          const count = Number.isInteger(bootstrap.count) && bootstrap.count > 0 ? bootstrap.count : 1;
-          const visibility = bootstrap.visibility === '公开' ? '公开（已显式确认）' : '私有';
-          if (createRow) {
-            createRow.cells[2].textContent = `最多 ${count} 个；${visibility}；名称需符合 agent-exp-*`;
-            const select = createRow.cells[3].querySelector('select');
-            if (select) select.value = bootstrap.createDecision && bootstrap.createDecision.includes('拒绝') ? '拒绝' : '允许';
-          }
-          if (protectRow) {
-            const select = protectRow.cells[3].querySelector('select');
-            if (select) select.value = bootstrap.protectDecision && bootstrap.protectDecision.includes('拒绝') ? '拒绝' : '允许';
-          }
-          const status = management.querySelector('[data-bootstrap-status]');
-          if (status) status.textContent = `已从子配置页载入：${visibility}，最多 ${count} 个，仓库名 ${bootstrap.name || '(未填写)'}。保存仍只在浏览器内 demo 生效。`;
-          const overview = document.querySelector('[data-bootstrap-overview]');
-          if (overview) overview.textContent = `最多 ${count} 个；${visibility}；main 禁止直接 push，只能 PR`;
-        }
-      }
+      updateNewRepoResourceDisplays();
       const branchCard = document.getElementById('branch-rules');
       if (branchCard) {
         let branchState = null;
@@ -291,9 +278,8 @@
 
     renderRepoOverview();
     applySavedSubconfigs();
-    initRepositoryManagement();
 
-    const confirm = $$('a.btn').find((a) => text(a).includes('确认仓库授权'));
+    const confirm = $$('a.btn').find((a) => text(a).includes('确认仓库资源授权'));
     const confirmed = document.getElementById('confirmed');
     if (confirm && confirmed) {
       confirm.addEventListener('click', (event) => {
@@ -303,11 +289,12 @@
         confirmed.style.display = 'block';
         if (invalid.length) {
           confirmed.classList.add('danger-note');
-          confirmed.textContent = `不能确认：${invalid.join('、')} 的 PR 数量上限无效。请先进入仓库能力子配置页修正。`;
+          confirmed.textContent = `不能确认：${invalid.join('、')} 的仓库能力配置无效。请先进入仓库能力子配置页修正。`;
           return;
         }
         confirmed.classList.remove('danger-note');
-        confirmed.textContent = `确认结果预览：repo-a（${summarizeRepoCaps(states['repo-a'])}）；repo-b（${summarizeRepoCaps(states['repo-b'])}）；repo-c（${summarizeRepoCaps(states['repo-c'])}）。仓库创建与分支规则子配置也会作为同一次决定记录；本原型只更新浏览器内状态，不持久化。`;
+        const bootstrap = loadBootstrapConfig();
+        confirmed.textContent = `确认结果预览：repo-a（${summarizeRepoCaps(states['repo-a'])}）；repo-b（${summarizeRepoCaps(states['repo-b'])}）；repo-c（${summarizeRepoCaps(states['repo-c'])}）；new-repo-1（${summarizeBootstrapConfig(bootstrap)}）。分支规则与待创建仓库资源细节也会作为同一次决定记录；本原型只更新浏览器内状态，不持久化。`;
       });
     }
 
@@ -321,18 +308,24 @@
           Object.assign(states[repoName], {
             decision: '拒绝',
             read: '拒绝',
+            createBranch: '拒绝',
             write: '拒绝',
             deleteBranch: '拒绝',
+            mainProtection: '拒绝',
             pr: '拒绝',
             merge: '禁止',
             issues: '拒绝'
           });
           persistRepoCapState(repoName, states[repoName]);
         });
+        const bootstrap = loadBootstrapConfig();
+        Object.assign(bootstrap, { createDecision: '拒绝', initializeDecision: '拒绝', protectDecision: '拒绝' });
+        try { sessionStorage.setItem(BOOTSTRAP_STORAGE_KEY, JSON.stringify(bootstrap)); } catch (_) { /* demo can continue without session storage */ }
+        updateNewRepoResourceDisplays();
         renderRepoOverview();
         rejectNote.style.display = 'block';
         rejectNote.classList.add('danger-note');
-        rejectNote.textContent = '已在浏览器内 demo 将全部仓库决定设为拒绝；仓库管理能力仍需单独确认，本状态未持久化。';
+        rejectNote.textContent = '已在浏览器内 demo 将全部仓库和 new-repo-1 创建决定设为拒绝；本状态未持久化。';
       });
     }
   }
@@ -348,8 +341,10 @@
     if (!repos.includes(current)) current = 'repo-a';
     const upperBounds = {
       read: '允许',
+      createBranch: '所有分支',
       write: '所有分支',
       deleteBranch: '所有分支',
+      mainProtection: '允许加强到批准模板',
       pr: '允许',
       prLimit: '10',
       merge: '直接允许',
@@ -409,6 +404,7 @@
       const rejected = caps.decision.includes('拒绝');
       const disabled = rejected ? 'disabled' : '';
       const prDisabled = rejected || caps.pr === '拒绝' ? 'disabled' : '';
+      const createBranchDisabled = rejected || caps.write === '拒绝' ? 'disabled' : '';
       const upperWarning = caps.decision.includes('按申请上限') && !rejected
         ? '<div class="banner danger" style="margin-top:12px">按申请上限批准会把各项能力扩大到 agent 申请的上限；旧约束确认失效，必须逐项重新确认。</div>'
         : '';
@@ -422,10 +418,12 @@
         <h3 style="margin-top:14px">能力矩阵</h3>
         <table class="table"><tr><th>能力</th><th>申请上限</th><th>最终授权</th><th>约束</th></tr>
           <tr><td>读取仓库内容</td><td>允许</td><td><select data-cap-field="read" ${disabled}>${optionTags(['允许', '拒绝'], caps.read)}</select></td><td>全部内容；拒绝读取时其他能力无意义。</td></tr>
-          <tr><td>写入分支</td><td>所有分支</td><td><select data-cap-field="write" ${disabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.write)}</select></td><td>分支名范围由黑白名单控制；默认拒绝，黑名单优先。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 写入规则</a></td></tr>
+          <tr><td>创建远端分支</td><td>所有分支</td><td><select data-cap-field="createBranch" ${createBranchDisabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.createBranch)}</select></td><td>独立控制 git push 创建新远端分支；拒绝时仍可在“写入分支”允许的前提下更新已存在分支。分支名范围由黑白名单控制。</td></tr>
+          <tr><td>写入/更新分支</td><td>所有分支</td><td><select data-cap-field="write" ${disabled}>${optionTags(['按分支黑白名单限制', '所有分支', '拒绝'], caps.write)}</select></td><td>只允许更新已存在分支或配合创建分支能力使用；默认拒绝，黑名单优先。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 写入规则</a></td></tr>
           <tr><td>删除分支</td><td>所有分支</td><td><select data-cap-field="deleteBranch" ${disabled}>${optionTags(['按分支规则和删除条件限制', '所有分支', '拒绝'], caps.deleteBranch)}</select></td><td>分支名黑白名单只决定候选；merged、未更新天数和每日次数在分支规则页独立调整；若细节页开关与本能力决定不一致，以更严格拒绝为准。<br><a href="branch-rules.html#${current}-rules">编辑 ${current} 删除规则与条件</a></td></tr>
           <tr><td>创建/更新 Pull Request</td><td>允许</td><td><select data-cap-field="pr" ${disabled}>${optionTags(['允许', '拒绝'], caps.pr)}</select></td><td><input class="input small" style="width:70px;display:inline-block" data-cap-field="prLimit" value="${escapeHtml(caps.prLimit)}" ${prDisabled}> 个打开 PR；可按需要调整，过高数量需额外确认<div data-validation-note class="field-note muted small"></div></td></tr>
           <tr><td>Merge Pull Request</td><td>直接 merge</td><td><select data-cap-field="merge" ${disabled}>${optionTags(['直接允许', '仅 CI 绿；无 CI 禁止', '禁止'], caps.merge)}</select></td><td>broker 只执行 CI-green gate；不保证 CI 或 review 质量。</td></tr>
+          <tr><td>main 保护操作</td><td>允许设置/加强保护</td><td><select data-cap-field="mainProtection" ${disabled}>${optionTags(['允许加强到批准模板', '拒绝'], caps.mainProtection)}</select></td><td>这是该仓库自己的高风险操作，不是 agent-wide 开关。broker 必须先读取当前 protection/ruleset；只能加强到批准模板（禁止直接 push main、只能 PR），不得弱化、解除或绕过现有保护。</td></tr>
           <tr><td>Issues</td><td>读写</td><td><select data-cap-field="issues" ${disabled}>${optionTags(['读写', '只读/评论', '拒绝'], caps.issues)}</select></td><td>不可关闭他人 issue；不需要时应拒绝。</td></tr>
         </table>
         <div class="card" style="margin-top:14px"><h3>merge CI-green gate 实时模拟</h3><div class="grid cols2"><div><label class="muted small">CI 状态</label><select data-ci-state><option selected>CI 绿</option><option>没有 CI</option><option>CI 非绿</option><option>CI 状态查询失败</option></select></div><div><label class="muted small">模拟结果</label><div data-merge-gate-result class="banner info">等待计算</div></div></div></div>
@@ -481,6 +479,7 @@
       const field = el.dataset ? el.dataset.capField : '';
       if (!field) return;
       state[current][field] = el.value;
+      if (field === 'write' && el.value === '拒绝') state[current].createBranch = '拒绝';
       state[current].saved = false;
       if (field !== 'decision' && state[current].decision.includes('按申请上限')) state[current].decision = '批准并使用自定义子集';
       updateValidationNote();
@@ -496,6 +495,7 @@
       const field = el.dataset ? el.dataset.capField : '';
       if (!field) return;
       state[current][field] = el.value;
+      if (field === 'write' && el.value === '拒绝') state[current].createBranch = '拒绝';
       state[current].saved = false;
       if (field === 'decision' && el.value.includes('按申请上限')) Object.assign(state[current], upperBounds);
       if (field !== 'decision' && state[current].decision.includes('按申请上限')) state[current].decision = '批准并使用自定义子集';
@@ -511,6 +511,7 @@
     });
 
     renderAll();
+    updateNewRepoResourceDisplays();
   }
 
   function escapeRegExp(value) {
@@ -705,7 +706,9 @@
       const repo = state[repoName];
       const section = root.querySelector(`[data-repo-rules="${repoName}"]`);
       if (!section || repo.denied) return;
+      const caps = loadRepoCapStates()[repoName] || {};
       section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip warn">独立编辑实体</span></div>
+        <div class="banner info" style="margin-bottom:12px">能力矩阵上下文：创建远端分支=${escapeHtml(caps.createBranch || '未配置')}；写入/更新=${escapeHtml(caps.write || '未配置')}；删除=${escapeHtml(caps.deleteBranch || '未配置')}；main保护=${escapeHtml(caps.mainProtection || '未配置')}。本页只编辑分支名黑白名单和删除条件，不替代这些仓库级能力开关。</div>
         <div class="grid cols2">
           <div>
             <h3>写入规则：分支名黑白名单</h3>
@@ -904,7 +907,7 @@
       if (!approveArmed) {
         approveArmed = true;
         approve.textContent = '再次确认全部批准';
-        showTarget('approved', '高风险警告：全部批准会包含广泛读写和受限仓库管理能力。再次点击才会在 demo 中批准。', true);
+        showTarget('approved', '高风险警告：全部批准会包含广泛读写和各仓库资源上的高风险操作。再次点击才会在 demo 中批准。', true);
         return;
       }
       detail.querySelector('.chip').textContent = '已批准（demo）';
@@ -1204,7 +1207,7 @@
 
   function initBootstrap() {
     if (!location.pathname.endsWith('repository-bootstrap.html')) return;
-    const table = $$('table').find((t) => text(t).includes('创建仓库（按批准可见性）'));
+    const table = $$('table').find((t) => text(t).includes('创建 new-repo-1（按批准可见性）'));
     if (!table || table.dataset.ready) return;
     table.dataset.ready = '1';
     const rows = $$('tr', table).slice(1);
@@ -1224,7 +1227,6 @@
     table.parentElement.appendChild(result);
     const repoName = document.querySelector('[data-repo-name]');
     const repoNameNote = repoName ? noteInCell(repoName.closest('td'), 'repo-name') : null;
-    const repoCount = document.querySelector('[data-repo-count]');
     const visibility = document.querySelector('[data-repo-visibility]');
     const publicConfirm = document.querySelector('[data-public-confirm]');
     const save = document.querySelector('[data-bootstrap-save]');
@@ -1232,21 +1234,14 @@
       const saved = JSON.parse(sessionStorage.getItem(BOOTSTRAP_STORAGE_KEY) || 'null');
       if (saved) {
         if (repoName && saved.name) repoName.value = saved.name;
-        if (repoCount && Number.isInteger(saved.count) && saved.count > 0) repoCount.value = String(saved.count);
         if (visibility) visibility.value = saved.visibility === '公开' ? '公开（高风险，需确认）' : '私有';
         if (publicConfirm) publicConfirm.checked = Boolean(saved.publicConfirmed);
         [['createDecision', 0], ['initializeDecision', 1], ['protectDecision', 2]].forEach(([key, index]) => {
           if (saved[key] && controls[index]) controls[index].value = saved[key].includes('拒绝') ? '拒绝' : '允许';
         });
       }
-      const decisions = JSON.parse(sessionStorage.getItem(BOOTSTRAP_DECISIONS_KEY) || 'null');
-      if (decisions) {
-        if (decisions.createDecision && controls[0]) controls[0].value = decisions.createDecision.includes('拒绝') ? '拒绝' : '允许';
-        if (decisions.protectDecision && controls[2]) controls[2].value = decisions.protectDecision.includes('拒绝') ? '拒绝' : '允许';
-      }
     } catch (_) { /* invalid demo state is ignored */ }
     if (repoName) repoName.addEventListener('input', update);
-    if (repoCount) repoCount.addEventListener('input', update);
     if (visibility) visibility.addEventListener('change', update);
     if (publicConfirm) publicConfirm.addEventListener('change', update);
     const buttons = document.createElement('div');
@@ -1259,12 +1254,6 @@
       return repoName && !/^agent-exp-[a-z0-9][a-z0-9-]*$/.test(repoName.value.trim());
     }
 
-    function invalidCountNow() {
-      if (!repoCount) return false;
-      const value = Number(repoCount.value);
-      return !Number.isInteger(value) || value < 1;
-    }
-
     function isPublicNow() {
       return visibility && visibility.value.includes('公开');
     }
@@ -1275,7 +1264,6 @@
 
     function update() {
       const invalidName = invalidNameNow();
-      const invalidCount = invalidCountNow();
       const isPublic = isPublicNow();
       const publicMissing = publicUnconfirmedNow();
       if (repoName) {
@@ -1283,32 +1271,28 @@
         repoNameNote.textContent = invalidName ? '仓库名不符合批准的 agent-exp-* 约束，不能继续授权。' : '仓库名符合 agent-exp-* 命名约束。';
         repoNameNote.className = invalidName ? 'field-note danger-text small' : 'field-note muted small';
       }
-      if (repoCount) repoCount.classList.toggle('invalid', invalidCount);
       if (publicConfirm) {
         publicConfirm.disabled = !isPublic;
         if (!isPublic) publicConfirm.checked = false;
       }
-      const invalidConfig = Boolean(invalidName || invalidCount || publicMissing);
+      const invalidConfig = Boolean(invalidName || publicMissing);
       controls[0].disabled = invalidConfig;
       const createDenied = controls[0].value.includes('拒绝') || invalidConfig;
       controls[1].disabled = createDenied;
       controls[2].disabled = createDenied;
-      const highRisk = isPublic || (repoCount && Number(repoCount.value) > 1);
+      const highRisk = isPublic;
       result.className = invalidConfig || createDenied || controls[2].value.includes('拒绝') || highRisk ? 'target-note danger-note' : 'target-note';
       if (invalidName) result.textContent = '仓库名不符合约束：创建仓库授权被禁用，后续步骤也不可用。';
-      else if (invalidCount) result.textContent = '数量上限必须是大于等于 1 的整数。';
       else if (publicMissing) result.textContent = '公开仓库会公开暴露内容：必须勾选“明确允许创建公开仓库”后才能继续。';
       else if (createDenied) result.textContent = '创建仓库被拒绝后，后续初始化推送和 protection 步骤均不可用。';
       else if (controls[2].value.includes('拒绝')) result.textContent = '高风险：拒绝保护 main 时，仓库不应被视为安全就绪；后续写 main 能力必须不可用。';
-      else if (isPublic) result.textContent = '高风险配置：允许创建公开仓库。公开范围、数量和 main 保护会随统一审批一起确认。';
-      else if (repoCount && Number(repoCount.value) > 1) result.textContent = `数量上限为 ${repoCount.value}，高于默认 1 个；这会扩大 agent 可创建资源范围。`;
-      else result.textContent = '当前链路允许：创建仓库 → 初始推送 → 应用 main 保护。';
+      else if (isPublic) result.textContent = '高风险配置：允许创建公开仓库。公开范围和 main 保护会随统一审批一起确认。';
+      else result.textContent = '当前链路允许：创建 new-repo-1 → 初始推送 → 应用该仓库的 main 保护。';
     }
 
     function validationMessage() {
       if (controls[0].value.includes('拒绝')) return '';
       if (invalidNameNow()) return '不能保存：仓库名不符合 agent-exp-* 约束。';
-      if (invalidCountNow()) return '不能保存：数量上限必须是大于等于 1 的整数。';
       if (publicUnconfirmedNow()) return '不能保存：公开仓库必须显式确认。';
       return '';
     }
@@ -1320,8 +1304,8 @@
         return;
       }
       const payload = {
+        resourceId: 'new-repo-1',
         name: repoName ? repoName.value.trim() : '',
-        count: repoCount ? Number(repoCount.value) : 1,
         visibility: isPublicNow() ? '公开' : '私有',
         publicConfirmed: Boolean(publicConfirm && publicConfirm.checked),
         createDecision: controls[0].value,
@@ -1329,7 +1313,7 @@
         protectDecision: controls[2].value
       };
       try { sessionStorage.setItem(BOOTSTRAP_STORAGE_KEY, JSON.stringify(payload)); } catch (_) { /* demo can still navigate back */ }
-      window.location.href = 'partial-approval.html#repository-management';
+      window.location.href = 'repo-capabilities.html?repo=repo-a#new-repository-resources';
     });
 
     controls.forEach((control) => control.addEventListener('change', update));
