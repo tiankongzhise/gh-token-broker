@@ -24,7 +24,7 @@
 | 页面 | 文件 | 评审重点 |
 |---|---|---|
 | 高保真索引 | [index.html](../design/high-fidelity/index.html) | 页面清单、完整性修正说明 |
-| 本地管理员登录 | [login.html](../design/high-fidelity/login.html) | broker-local 管理员初始化/登录、passkey 备选、session 与 CSRF 边界；受保护页面未登录时重定向 |
+| 本地管理员登录 | [login.html](../design/high-fidelity/login.html) | broker-local 管理员初始化/登录、session 与 CSRF 边界；受保护页面未登录时重定向 |
 | 状态与危险确认 | [states.html](../design/high-fidelity/states.html) | 空状态、policy denied、secret store、revoke 区分 |
 
 ### 2.2 Agent 审批模式
@@ -174,16 +174,16 @@ Agent Settings 与 Manual Settings 分工不同：
 - 用户批准形成的是持久 `authorization decision`：在用户修改或撤销前持续有效。每次执行签发的 scoped access token 只是短期凭据，例如 2 小时；token 过期不等于授权过期。
 - agent 使用独立 `agent credential` 调用 broker API。token 过期后，agent 可重新申请新的短期 token；只要持久授权未修改/撤销、agent 未禁用、对应 GitHub account 授权链仍有效且约束仍可满足，就不需要用户重新审批。
 - agent credential、持久授权、短期 token、GitHub refresh chain 和人类 WebUI session 是不同信任域，不能互相替代。
-- Dashboard、Settings、manual 页面和本地 API 不能再假设“绑定 127.0.0.1 就足够”。loopback bind 只是网络暴露控制，不是认证。高保真新增 `login.html` 建模 broker-local 管理员登录；真实实现应由后端强制 session 认证、CSRF、高风险管理操作 step-up，并可优先评估 passkey/Windows Hello。
+- Dashboard、Settings、manual 页面和本地 API 不能再假设“绑定 127.0.0.1 就足够”。loopback bind 只是网络暴露控制，不是认证。高保真新增 `login.html` 建模 broker-local 管理员登录；真实实现应由后端强制 session 认证、CSRF、高风险管理操作 step-up。认证方式为本地管理员密码，**不采用 passkey/Windows Hello**：本工具是 loopback 本地单管理员场景，WebAuthn 的注册/认证 ceremony、challenge 管理和凭据存储复杂度相对于其防钓鱼收益不成比例，复杂度预算优先投入 session/CSRF/step-up 正确性。`login.html` 虽然使用同一入口地址，但必须按状态呈现不同内容：未初始化时只显示首次初始化，初始化完成后只显示后续登录/退出，不得继续展示可重复设置密码的初始化表单。
 - Manual fallback 的 private key/PEM 同时支持 write-only 粘贴和 `.pem` 文件导入，但两种方式必须二选一；秘密不回显、不写入 `sessionStorage`，只保留 secret ref/readiness 状态。
 
 ### 4.9 演示脚手架与真实产品 UI 的分离
 
-高保真必须所见即所得：产品页面内只允许出现真实产品控件。对 GitHub 回调、device flow 完成、外部失败、约束场景注入等“真实产品里由外部事件触发、用户无法点击”的演示控制，统一收进页面底部的全局**演示控制台**（深色固定抽屉，明确标注“非产品 UI”）；原位置留下占位提示。演示控制台还提供全局“清空 demo 状态并重置”。静态种子数据（审批申请、agent、审计事件）是内容示例而非交互控制，代表真实产品里由 agent/后端产生的数据。整页属于模型演示/设计说明的页面（如 `access-model.html`、`states.html`、索引页）必须在页面顶部横幅明确标注其不属于真实产品界面；即使在这些页面，交互模拟也不例外，同样收进演示控制台。产品页面中被保留的交互——如审批/拒绝、生成授权码、分支规则 dry-run 测试、master key 初始化/测试/轮换、本地存储确认——都是真实产品应有的控件，demo 中它们的浏览器内行为即高保真语义。
+高保真必须所见即所得：产品页面内只允许出现真实产品控件。对 GitHub 回调、device flow 完成、外部失败、约束场景注入等“真实产品里由外部事件触发、用户无法点击”的演示控制，统一收进页面底部的全局**演示控制台**（深色固定抽屉，明确标注“非产品 UI”）；原位置留下占位提示。演示控制台还提供全局“清空 demo 状态并重置”，并作为评审导航入口集中链接索引页、授权/续期模型页和异常状态目录；这些评审页面不从产品导航进入。静态种子数据（审批申请、agent、审计事件）是内容示例而非交互控制，代表真实产品里由 agent/后端产生的数据；包含这类数据的卡片或表格必须在容器级显示一次小型“示例数据”徽标，不能只在默认收起的控制台里集中说明。整页属于模型演示/设计说明的页面（如 `access-model.html`、`states.html`、索引页）必须在页面顶部以不可折叠横幅明确标注其不属于真实产品界面，并且只能从评审索引、评审材料或演示控制台进入；产品页面不得把这些模型页作为功能导航或操作入口。即使在这些页面，交互模拟也不例外，同样收进演示控制台。产品页面中被保留的交互——如审批/拒绝、生成授权码、分支规则 dry-run 测试、master key 初始化/测试/轮换、本地存储确认——都是真实产品应有的控件，demo 中它们的浏览器内行为即高保真语义。解释性文案按去向分流：与当前操作风险直接相关的内容可保留并重写为终端用户帮助；设计原因、本轮变化、评审导航和实现说明不得伪装成产品正文。
 
 ### 4.10 本地交互 demo 范围
 
-当前高保真demo的关键控件均应产生可见的浏览器内行为：本地管理员初始化/登录/未登录重定向、访问授权与短期 token 续签模拟、授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认、reauth device flow 状态模拟、本地存储位置/凭据名称确认、Broker-guided manifest 创建/安装/device flow 链路、master key 初始化/测试/轮换、手工 GitHub App client secret/private key fallback 校验/保存、PEM write-only 粘贴或文件导入二选一校验，以及 device flow readiness 链路模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”和凭据链 readiness，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计，秘密输入也不会被保存或回显。
+当前高保真demo的关键控件均应产生可见的浏览器内行为：本地管理员初始化/登录/未登录重定向、访问授权与短期 token 续签模拟、授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认、reauth device flow 状态模拟、本地存储位置/凭据名称确认、Broker-guided manifest 创建/安装/device flow 链路、master key 初始化/测试/轮换、手工 GitHub App client secret/private key fallback 校验/保存、PEM write-only 粘贴或文件导入二选一校验，以及 device flow readiness 链路模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”和凭据链 readiness，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态。broker-local WebUI 登录态在真实产品中通常对同一浏览器的多个标签页有效，因此高保真使用 localStorage 模拟该跨标签页 session；这不是生产持久化或认证实现，秘密输入也不会被保存或回显。演示控制台的重置必须同时清理这两类浏览器内 demo 状态。
 
 ## 5. 与低保真基线的保持关系
 
@@ -204,7 +204,6 @@ Agent Settings 与 Manual Settings 分工不同：
 7. 本地交互原型的联动粒度是否足以表达真实交互；哪些状态仍需补成独立页面。
 8. 多 GitHub account 示例是否足够清楚：Devin 申请跨 `octo`/`acme`，Research Bot 使用 `acme/public-research`。
 9. 持久 authorization decision + 短期 token 续签的文案是否足以消除“2 小时后重新审批”的误解。
-10. broker-local 登录是否应优先采用 passkey/Windows Hello，本地密码只作为恢复/ fallback。
 
 ## 7. 非目标
 

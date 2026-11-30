@@ -10,7 +10,7 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <a class="logo" href="index.html">GH Token Broker</a>
+    <a class="logo" href="manual-mode.html">GH Token Broker</a>
     <span class="chip">高保真设计评审</span>
     <nav class="mode" aria-label="模式切换"><a href="dashboard.html">Agent 审批模式</a><span class="on">人工模式</span></nav>
   </header>
@@ -25,10 +25,10 @@
         </div>
       </div>
 
-<div class="row wrap" style="margin-bottom:14px"><a class="btn primary" href="#create-agent">创建 Agent credential</a><a class="btn" href="access-model.html">授权/续期模型</a><a class="btn" href="capability-bindings.html">查看能力执行绑定</a><a class="btn" href="audit-manual.html">查看 agent 审计</a></div>
+<div class="row wrap" style="margin-bottom:14px"><a class="btn primary" href="#create-agent">创建 Agent credential</a><a class="btn" href="capability-bindings.html">查看能力执行绑定</a><a class="btn" href="audit-manual.html">查看 agent 审计</a></div>
 <div class="banner info">以下三个示例与 approval inbox 中的申请一致。点击 Local CLI Agent 会进入它自己的编辑上下文，不会再跳到 Devin。</div>
 <div class="card" style="margin-top:16px"><table class="table"><tr><th>Agent</th><th>类型 / fingerprint</th><th>状态</th><th>策略上限摘要</th><th>当前申请</th><th>操作</th></tr><tr><td>Devin Coding Agent</td><td>云端 coding agent<br><span class="code inline">sha256:9f2a…</span></td><td><span class="chip ok">enabled</span></td><td>octo/repo-a、octo/repo-c、acme/repo-b 读写与 PR 上限；可提交 octo/new-repo-N 创建申请；main 保护仅加强模板</td><td><a href="approval-inbox.html?app=app-devin-001">app-devin-001 · 高风险待审批</a></td><td><a class="btn" href="agents-edit.html?agent=devin">编辑</a></td></tr><tr><td>Local CLI Agent</td><td>本地 CLI/git helper<br><span class="code inline">sha256:71bc…</span></td><td><span class="chip warn">enabled · credential expiring</span></td><td>仅 repo-c；agent/cli-* 分支、最多 1 个 PR；禁止删除/merge/仓库创建申请</td><td><a href="approval-inbox.html?app=app-cli-001">app-cli-001 · 窄范围待审批</a></td><td><a class="btn" href="agents-edit.html?agent=local-cli">编辑</a></td></tr><tr><td>Research Bot</td><td>只读研究 agent<br><span class="code inline">sha256:aa10…</span></td><td><span class="chip ok">enabled</span></td><td>仅 acme/public-research read-only；禁止写入、PR、merge、删除和仓库创建申请</td><td><a href="approval-inbox.html?app=app-research-001">app-research-001 · 只读待审批</a></td><td><a class="btn" href="agents-edit.html?agent=research-bot">编辑</a></td></tr></table></div>
-<div class="card" id="create-agent" style="margin-top:16px"><h2>创建 credential（示意）</h2><p class="muted">真实实现只在创建时显示一次 credential，服务端保存 hash/派生值。新 credential 默认没有任何仓库能力，只能先建立策略上限，再等待 application 审批。</p><a class="btn primary" href="#created">生成 credential</a><div id="created" class="target-note">生成示意：后续只能看到 fingerprint，不能再次查看明文。</div></div>
+<div class="card" id="create-agent" style="margin-top:16px"><h2>创建 credential</h2><p class="muted">真实实现只在创建时显示一次 credential，服务端保存 hash/派生值。新 credential 默认没有任何仓库能力，只能先建立策略上限，再等待 application 审批。</p><a class="btn primary" href="#created">生成 credential</a><div id="created" class="target-note">生成示意：后续只能看到 fingerprint，不能再次查看明文。</div></div>
 
     </main>
   </div>

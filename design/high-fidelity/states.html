@@ -10,7 +10,7 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <a class="logo" href="index.html">GH Token Broker</a>
+    <a class="logo" href="dashboard.html">GH Token Broker</a>
     <span class="chip">高保真设计评审</span>
     <nav class="mode" aria-label="模式切换"><span class="on">Agent 审批模式</span><a href="manual-mode.html">人工模式</a></nav>
   </header>
@@ -25,7 +25,8 @@
         </div>
       </div>
 
-<div class="grid cols2">
+<div class="banner"><strong>评审状态目录 / 非真实产品界面：</strong>本页集中展示空、错误、reauth、policy denied、secret store 和 revoke 状态设计语言。真实产品里这些状态应出现在各自业务页面；交互模拟统一收进底部演示控制台。</div>
+<div class="grid cols2" style="margin-top:16px">
   <div class="card"><h2>空状态</h2><div class="empty">暂无待审批申请<br><a class="btn primary" href="authorization-code.html" style="margin-top:10px;display:inline-block">生成授权码</a></div></div>
   <div class="card"><h2>policy denied</h2><div class="banner danger">agent 请求超出批准边界的仓库资源操作。系统拒绝该请求，未创建授权。</div><a class="btn" href="audit-agent.html">查看审计</a></div>
   <div class="card"><h2>本地凭据存储错误</h2><div class="banner danger">无法解密 refresh token。不会回退到 plaintext，也不会请求 parent token。</div><a class="btn" href="settings-manual.html#credential-source">去 Settings 检查 secret store</a></div>

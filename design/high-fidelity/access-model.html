@@ -10,7 +10,7 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <a class="logo" href="index.html">GH Token Broker</a>
+    <a class="logo" href="dashboard.html">GH Token Broker</a>
     <span class="chip">高保真设计评审</span>
     <nav class="mode" aria-label="模式切换"><span class="on">Agent 审批模式</span><a href="manual-mode.html">人工模式</a></nav>
   </header>
@@ -25,7 +25,7 @@
         </div>
       </div>
 
-<div class="banner info">本页是模型演示/设计说明页，不属于真实产品 UI；签发/续签交互模拟已统一收进页面底部「演示控制台」，用于演示生命周期。真实产品里 token 由 agent 程序化向 broker 申请，没有人工签发按钮。</div><div class="banner danger">本页是对原规划的高保真修正提案：授权决定不是 2 小时后失效。用户批准的是持久 authorization decision；每次执行签发的是短期 scoped access token。二者必须分离。</div>
+<div class="banner"><strong>评审模型页 / 非真实产品界面：</strong>本页用于解释授权生命周期，不属于真实产品 UI；签发/续签交互模拟已统一收进页面底部「演示控制台」。真实产品里 token 由 agent 程序化向 broker 申请，没有人工签发按钮。</div><div class="banner danger">授权决定不是 2 小时后失效。用户批准的是持久 authorization decision；每次执行签发的是短期 scoped access token。二者必须分离。</div>
 <div class="grid cols2" style="margin-top:16px">
   <div class="card emph"><h2>正确生命周期</h2><table class="table"><tr><th>阶段</th><th>语义</th><th>失败关闭</th></tr><tr><td>1. agent 注册</td><td>用户命名 agent，broker 签发 agent credential；只显示 fingerprint，可轮换/禁用</td><td>credential 禁用则所有 token 申请失败</td></tr><tr><td>2. 授权需求注册</td><td>agent 提交 <span class="code inline">agent / account / resource / capability / constraints</span> 申请</td><td>缺 account/resource/约束的申请不可批准</td></tr><tr><td>3. 用户审批</td><td>形成持久 authorization decision；在用户修改/撤销前持续有效</td><td>高风险能力默认拒绝或降权</td></tr><tr><td>4. 执行 token 签发</td><td>agent credential + 持久授权 + account 授权链均有效时，签发短期 token，例如 2h</td><td>任一条件不满足即拒绝</td></tr><tr><td>5. token 过期续签</td><td>原授权未变时，不需要用户重新审批；只重新签发新的短期 token</td><td>授权撤销/修改、agent 禁用或 account reauth_required 时失败</td></tr></table></div>
   <div class="card"><h2>多 GitHub account</h2><table class="table"><tr><th>account</th><th>授权链状态</th><th>示例资源</th><th>影响</th></tr><tr><td>github.com/octo</td><td><span class="chip ok">refresh 有效</span></td><td>repo-a、repo-c、new-repo-1</td><td>可签发符合授权的 token</td></tr><tr><td>github.com/acme</td><td><span class="chip danger">reauth_required</span></td><td>repo-b</td><td>只阻断 acme 资源；不影响 octo</td></tr></table><div class="banner info" style="margin-top:10px">account 是授权维度的一部分。每个 GitHub account 使用独立注册的 private App；installation、device flow refresh chain、revocation 和 reauth 状态必须按账号独立记录，不能用一个全局 octo 假设覆盖。</div></div>

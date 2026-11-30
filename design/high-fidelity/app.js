@@ -13,7 +13,32 @@
   const CREDENTIAL_SETUP_KEY = 'gtbDemoCredentialSetup';
   const ADMIN_SESSION_KEY = 'gtbDemoAdminSession';
   const ADMIN_HASH_KEY = 'gtbDemoAdminPasswordHash';
-  const PASSKEY_ENROLL_KEY = 'gtbDemoPasskeyEnrolled';
+
+  function authStorageGet(key) {
+    try {
+      const value = localStorage.getItem(key);
+      if (value !== null) return value;
+    } catch (_) { /* localStorage can be unavailable for file:// previews */ }
+    try { return sessionStorage.getItem(key); } catch (_) { return null; }
+  }
+
+  function authStorageSet(key, value) {
+    let stored = false;
+    try {
+      localStorage.setItem(key, value);
+      stored = true;
+    } catch (_) { /* localStorage can be unavailable for file:// previews */ }
+    if (stored) {
+      try { sessionStorage.removeItem(key); } catch (_) { /* best-effort migration */ }
+      return;
+    }
+    try { sessionStorage.setItem(key, value); } catch (_) { /* demo login state can still be reset manually */ }
+  }
+
+  function authStorageRemove(key) {
+    try { localStorage.removeItem(key); } catch (_) { /* best effort */ }
+    try { sessionStorage.removeItem(key); } catch (_) { /* best effort */ }
+  }
 
   const REPO_CAP_STORAGE_KEY = 'gtbDemoRepoCapabilities';
   const REPO_ACCOUNTS = { 'repo-a': 'octo', 'repo-b': 'acme', 'repo-c': 'octo' };
@@ -418,7 +443,7 @@
           <tr><td>main 保护操作</td><td>允许设置/加强保护</td><td><select data-cap-field="mainProtection" ${disabled}>${optionTags(['允许加强到批准模板', '拒绝'], caps.mainProtection)}</select></td><td>这是该仓库自己的高风险操作，不是 agent-wide 开关。系统必须先读取当前保护状态；只能加强到批准模板（禁止直接 push main、只能 PR），不得弱化、解除或绕过现有保护。</td></tr>
           <tr><td>Issues</td><td>读写</td><td><select data-cap-field="issues" ${disabled}>${optionTags(['读写', '只读/评论', '拒绝'], caps.issues)}</select></td><td>不可关闭他人 issue；不需要时应拒绝。</td></tr>
         </table>
-        <div class="card" style="margin-top:14px"><h3>merge CI-green gate 实时模拟</h3><div class="grid cols2"><div><label class="muted small">CI 状态</label><select data-ci-state><option selected>CI 绿</option><option>没有 CI</option><option>CI 非绿</option><option>CI 状态查询失败</option></select></div><div><label class="muted small">模拟结果</label><div data-merge-gate-result class="banner info">等待计算</div></div></div></div>
+        <div class="card" style="margin-top:14px" data-demo-harness="merge CI 外部状态注入（真实产品里 CI 状态由 GitHub/CI 查询得出，用户不能选择）"><h3>merge CI-green gate 实时模拟</h3><div class="grid cols2"><div><label class="muted small">CI 状态</label><select data-ci-state><option selected>CI 绿</option><option>没有 CI</option><option>CI 非绿</option><option>CI 状态查询失败</option></select></div><div><label class="muted small">模拟结果</label><div data-merge-gate-result class="banner info">等待计算</div></div></div></div>
         <div class="row wrap" style="margin-top:14px"><button class="btn primary" type="button" data-repo-action="save-current">保存当前仓库</button><button class="btn" type="button" data-repo-action="save-all">保存全部并返回权限配置</button><a class="btn ghost" href="partial-approval.html#repository-capabilities">放弃更改并返回</a><span class="${caps.saved ? 'muted' : 'warn-text'} small">${caps.saved ? '已保存到浏览器内 demo 状态。' : '有未保存修改。'}</span></div>
       </section>`;
       updateValidationNote();
@@ -1114,7 +1139,7 @@
   function initAuthGuard() {
     const page = currentPageName();
     if (page === 'login.html' || page === 'index.html') return true;
-    if (sessionStorage.getItem(ADMIN_SESSION_KEY) === 'active') return true;
+    if (authStorageGet(ADMIN_SESSION_KEY) === 'active') return true;
     const next = page + location.search + location.hash;
     location.replace('login.html?next=' + encodeURIComponent(next));
     return false;
@@ -1134,11 +1159,12 @@
     const setupMessage = $('[data-setup-message]');
     const loginPassword = $('[data-login-password]');
     const loginBtn = $('[data-login-submit]');
-    const passkeyEnrollBtn = $('[data-passkey-enroll]');
-    const passkeyBtn = $('[data-passkey-login]');
     const logoutBtn = $('[data-logout]');
     const loginMessage = $('[data-login-message]');
     const next = new URLSearchParams(location.search).get('next') || 'dashboard.html';
+    const setupCard = $('[data-setup-card]');
+    const loginCard = $('[data-login-card]');
+    const continueLink = $('[data-login-continue]');
     let setupArmed = false;
 
     function note(el, message, danger = false) {
@@ -1148,8 +1174,12 @@
     }
 
     function render() {
-      const active = sessionStorage.getItem(ADMIN_SESSION_KEY) === 'active';
+      const initialized = Boolean(authStorageGet(ADMIN_HASH_KEY));
+      const active = authStorageGet(ADMIN_SESSION_KEY) === 'active';
+      if (setupCard) setupCard.style.display = initialized ? 'none' : '';
+      if (loginCard) loginCard.style.display = initialized ? '' : 'none';
       setChip($('[data-login-session-status]'), active ? '已登录（demo）' : '未登录', active ? 'ok' : 'warn');
+      if (continueLink) continueLink.style.display = active ? '' : 'none';
     }
 
     if (setupBtn) setupBtn.addEventListener('click', () => {
@@ -1170,20 +1200,22 @@
         return;
       }
       demoSha256(password).then((hash) => {
-        sessionStorage.setItem(ADMIN_HASH_KEY, hash);
+        authStorageSet(ADMIN_HASH_KEY, hash);
         if (setupPassword) setupPassword.value = '';
         if (setupConfirm) setupConfirm.value = '';
         setupArmed = false;
         setupBtn.textContent = '初始化管理员';
         note(setupMessage, '已在浏览器内 demo 初始化管理员：只保存哈希形态校验材料，不保存明文。现在请登录。');
-      }).catch(() => note(setupMessage, '当前浏览器不支持 demo 哈希计算；请改用 passkey demo 登录。', true));
+        render();
+        note(loginMessage, '初始化完成：首次设置已关闭，请使用刚设置的密码登录。');
+      }).catch(() => note(setupMessage, '当前浏览器不支持 demo 哈希计算；无法完成初始化。', true));
     });
 
     if (loginBtn) loginBtn.addEventListener('click', () => {
-      const expected = sessionStorage.getItem(ADMIN_HASH_KEY) || '';
+      const expected = authStorageGet(ADMIN_HASH_KEY) || '';
       const password = loginPassword ? loginPassword.value : '';
       if (!expected) {
-        note(loginMessage, '尚未初始化本地管理员；请先完成初始化或使用 passkey demo。', true);
+        note(loginMessage, '尚未初始化本地管理员；请先完成初始化。', true);
         return;
       }
       demoSha256(password).then((hash) => {
@@ -1191,7 +1223,7 @@
           note(loginMessage, '登录失败：密码不匹配。真实实现应限速/锁定并写审计。', true);
           return;
         }
-        sessionStorage.setItem(ADMIN_SESSION_KEY, 'active');
+        authStorageSet(ADMIN_SESSION_KEY, 'active');
         if (loginPassword) loginPassword.value = '';
         render();
         note(loginMessage, '登录成功（demo）：正在进入受保护页面。');
@@ -1199,28 +1231,8 @@
       });
     });
 
-    if (passkeyEnrollBtn) passkeyEnrollBtn.addEventListener('click', () => {
-      if (!sessionStorage.getItem(ADMIN_HASH_KEY)) {
-        note(setupMessage, '不能启用 passkey：必须先初始化 broker-local 管理员。真实实现应通过 WebAuthn/Windows Hello 完成 enrolment。', true);
-        return;
-      }
-      sessionStorage.setItem(PASSKEY_ENROLL_KEY, 'yes');
-      note(setupMessage, 'passkey 已启用（demo）：真实实现这里应完成 WebAuthn/Windows Hello enrolment，不应保存秘密明文。');
-    });
-
-    if (passkeyBtn) passkeyBtn.addEventListener('click', () => {
-      if (!sessionStorage.getItem(ADMIN_HASH_KEY) || sessionStorage.getItem(PASSKEY_ENROLL_KEY) !== 'yes') {
-        note(loginMessage, '不能使用 passkey demo：必须先初始化管理员并单独启用 passkey。', true);
-        return;
-      }
-      sessionStorage.setItem(ADMIN_SESSION_KEY, 'active');
-      render();
-      note(loginMessage, 'passkey 登录成功（demo）：真实实现应使用 WebAuthn/Windows Hello，而不是绕过验证。');
-      setTimeout(() => { window.location.href = next; }, 250);
-    });
-
     if (logoutBtn) logoutBtn.addEventListener('click', () => {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      authStorageRemove(ADMIN_SESSION_KEY);
       render();
       note(loginMessage, '已退出 demo session。再次访问 Dashboard/Settings 会回到本页。');
     });
@@ -2080,6 +2092,13 @@
     const start = linkByText('显式启动 device flow');
     const pause = linkByText(isAgent ? '暂停该账号' : '暂停账号');
     const flowId = isAgent ? 'device-flow' : 'start-flow';
+    const main = document.querySelector('main.main');
+    const harness = document.createElement('div');
+    harness.className = 'row wrap';
+    harness.style.marginTop = '8px';
+    harness.setAttribute('data-demo-harness', 'device flow 外部结果注入（真实产品里由用户在 GitHub 完成或取消授权触发）');
+    harness.innerHTML = '<button class="btn" type="button" data-reauth-result="success" disabled>模拟完成</button><button class="btn danger" type="button" data-reauth-result="failure" disabled>模拟失败</button>';
+    if (main) main.appendChild(harness);
     let paused = false;
     if (start) start.addEventListener('click', (event) => {
       event.preventDefault();
@@ -2088,7 +2107,8 @@
         return;
       }
       const target = showTarget(flowId, '');
-      target.innerHTML = 'device flow 已在 demo 中启动：verification URI=<span class="code inline">https://github.com/login/device</span>，user code=<span class="code inline">DEMO-1234</span>。<div class="row wrap" style="margin-top:8px"><button class="btn" type="button" data-reauth-result="success">模拟完成</button><button class="btn danger" type="button" data-reauth-result="failure">模拟失败</button></div>';
+      target.innerHTML = 'device flow 已启动：verification URI=<span class="code inline">https://github.com/login/device</span>，user code=<span class="code inline">DEMO-1234</span>。完成或取消是 GitHub 端外部事件；请使用页面底部演示控制台注入结果。';
+      harness.querySelectorAll('[data-reauth-result]').forEach((btn) => { btn.disabled = false; });
     });
     document.addEventListener('click', (event) => {
       const btn = event.target.closest('[data-reauth-result]');
@@ -2155,6 +2175,7 @@
     const card = document.createElement('div');
     card.className = 'card';
     card.id = 'state-simulator';
+    card.setAttribute('data-demo-harness', '异常状态场景注入（真实产品里这些状态由后端/GitHub/secret store 事件触发）');
     card.style.marginTop = '16px';
     card.innerHTML = `<h2>异常状态转换模拟</h2>
       <div class="muted small">选择一种异常并执行本地 demo 转换；这些状态只用于评审失败关闭和显式确认语义。</div>
@@ -2297,6 +2318,7 @@
     const buttons = document.createElement('div');
     buttons.className = 'row wrap';
     buttons.style.marginTop = '10px';
+    buttons.setAttribute('data-demo-harness', '仓库创建外部结果注入（真实产品里由 GitHub/executor 执行结果触发）');
     buttons.innerHTML = '<button class="btn" type="button" data-sim="success">模拟全部成功</button><button class="btn danger" type="button" data-sim="protect-fail">模拟 protection 失败</button><button class="btn danger" type="button" data-sim="direct-push">模拟直接 push main</button>';
     table.parentElement.appendChild(buttons);
 
@@ -2399,6 +2421,8 @@
       .dc-label{font-size:11px;color:#f0b429;margin-bottom:8px}
       .dc-note{font-size:11px;color:#9aa3b5;margin-top:8px}
       .dc-global{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+      .dc-link{color:#f8d47a;text-decoration:none;border:1px solid #6b5a2b;border-radius:5px;padding:3px 8px;background:#2a2418}
+      .dc-link:hover{border-color:#f0b429}
       .dc-reset{background:#7a2630;color:#f2d7da;border:1px solid #a04050;border-radius:5px;padding:4px 10px;cursor:pointer;font-size:12px}
       .dc-placeholder{margin:10px 0;padding:8px 10px;border:1px dashed #b6bec9;border-radius:6px;color:#5b6472;font-size:12px;background:#f7f8fa}
       .dc-drawer .card{margin:0}
@@ -2408,7 +2432,7 @@
     const root = document.createElement('div');
     root.className = 'demo-console';
     const count = harnessNodes.length;
-    root.innerHTML = `<div class="dc-bar"><b>演示控制台</b><span>此条及抽屉内控件不属于真实产品界面</span><span class="dc-badge">本页 ${count} 组演示控制</span><button class="dc-toggle" type="button">展开</button></div><div class="dc-drawer"></div>`;
+    root.innerHTML = `<div class="dc-bar"><b>演示控制台</b><span>非产品 UI：演示注入、评审页面导航与重置</span><span class="dc-badge">本页 ${count} 组演示控制</span><button class="dc-toggle" type="button">展开</button></div><div class="dc-drawer"></div>`;
     document.body.appendChild(root);
     const drawer = root.querySelector('.dc-drawer');
     const toggle = root.querySelector('.dc-toggle');
@@ -2440,12 +2464,15 @@
 
     const globalSection = document.createElement('div');
     globalSection.className = 'dc-section';
-    globalSection.innerHTML = '<div class="dc-label">全局演示控制</div><div class="dc-global"><button class="dc-reset" type="button" data-demo-reset>清空全部 demo 状态并重置页面</button><span class="dc-note">清除 sessionStorage 中的登录态/设置状态，相当于重新开始演示。种子数据（审批申请、agent、审计事件）是静态高保真示例内容，代表真实产品里由 agent/后端产生的数据，不属于可交互演示控制。</span></div>';
+    globalSection.innerHTML = '<div class="dc-label">全局演示控制与评审导航</div><div class="dc-global"><span class="dc-note">演示页面：</span><a class="dc-link" href="index.html">评审索引</a><a class="dc-link" href="access-model.html">授权/续期模型</a><a class="dc-link" href="states.html">异常状态目录</a><button class="dc-reset" type="button" data-demo-reset>清空全部 demo 状态并重置页面</button><span class="dc-note">清除浏览器内登录态/设置状态，相当于重新开始演示。种子数据（审批申请、agent、审计事件）是静态高保真示例内容，代表真实产品里由 agent/后端产生的数据，不属于可交互演示控制。</span></div>';
     drawer.appendChild(globalSection);
     globalSection.querySelector('[data-demo-reset]').addEventListener('click', () => {
       const keys = [];
       for (let i = 0; i < sessionStorage.length; i += 1) keys.push(sessionStorage.key(i));
       keys.forEach((k) => { if (k && k.startsWith('gtb')) sessionStorage.removeItem(k); });
+      const localKeys = [];
+      for (let i = 0; i < localStorage.length; i += 1) localKeys.push(localStorage.key(i));
+      localKeys.forEach((k) => { if (k && k.startsWith('gtb')) localStorage.removeItem(k); });
       sessionStorage.removeItem(openKey);
       window.location.reload();
     });
@@ -2522,6 +2549,50 @@
     main.insertBefore(card, main.children[1] || null);
   }
 
+  function initSeedBadges() {
+    const seedHeadings = new Set([
+      '系统状态', '最近事件', 'Devin Coding Agent', 'Local CLI Agent', 'Research Bot',
+      'agent 申请说明', '仓库资源能力授权', 'octo/repo-a', 'acme/repo-b', 'octo/repo-c',
+      '待创建仓库资源', '仓库切换', '事件列表', 'policy denied 详情', 'token issue 元数据',
+      '审批决定详情', 'merge CI gate 详情', 'github.com / octo', 'gh-token-broker-dev / octo',
+      'gh-token-broker-octo', 'gh-token-broker-acme', 'App 详情', 'Scoped token inventory',
+      'Grant lifecycle', '正确生命周期', '多 GitHub account', '与其他凭证的边界',
+      '空状态', 'policy denied', '本地凭据存储错误', 'revoke 确认', '新授权码',
+      '凭据链状态'
+    ]);
+    $$('.card').forEach((card) => {
+      const heading = card.querySelector('h2');
+      if (!heading || heading.querySelector('.seed-badge')) return;
+      const label = heading.textContent.replace('示例数据', '').trim();
+      if (!seedHeadings.has(label)) return;
+      heading.insertAdjacentHTML('beforeend', ' <span class="chip warn seed-badge">示例数据</span>');
+    });
+    function addContainerBadge(card) {
+      if (!card || card.querySelector('.seed-badge')) return;
+      card.insertAdjacentHTML('afterbegin', '<div class="row" style="justify-content:flex-end"><span class="chip warn seed-badge">示例数据</span></div>');
+    }
+    if (location.pathname.endsWith('dashboard.html')) {
+      $$('.metric').forEach((metric) => addContainerBadge(metric.closest('.card')));
+    }
+    if (location.pathname.endsWith('agents.html')) {
+      addContainerBadge(document.querySelector('main .card'));
+    }
+    if (location.pathname.endsWith('audit-manual.html')) {
+      $$('.card').forEach((card) => {
+        if (!card.querySelector('h2') && card.querySelector('table')) addContainerBadge(card);
+      });
+    }
+    if (!initSeedBadges.wired) {
+      initSeedBadges.wired = true;
+      document.addEventListener('click', (event) => {
+        if (event.target.closest('[data-application-link], [data-repo-tab]')) {
+          setTimeout(initSeedBadges, 0);
+        }
+      });
+    }
+  }
+
+
   document.addEventListener('DOMContentLoaded', () => {
     if (!initAuthGuard()) return;
     initLoginPage();
@@ -2544,5 +2615,6 @@
     initDemoConsole();
     initExplainCollapse();
     initOnboarding();
+    initSeedBadges();
   });
 })();

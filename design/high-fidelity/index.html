@@ -1,10 +1,9 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GH Token Broker 高保真索引</title><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head><body><div class="app"><header class="topbar"><span class="logo">GH Token Broker</span><span class="chip">高保真设计评审</span><nav class="mode"><a href="dashboard.html">Agent 审批模式</a><a href="manual-mode.html">人工模式</a></nav></header><main class="main" style="max-width:1180px;margin:0 auto"><div class="pagehead"><div><div class="eyebrow">Design Review</div><h1>高保真页面索引</h1><div class="sub">implementation-neutral HTML/CSS/JS 高保真原型，用于评审视觉层级、信息密度、交互路径和授权调整行为；本地 JS 只做浏览器内状态模拟，不代表正式前端技术栈。</div></div></div>
-<div class="banner info">本目录是完整高保真评审稿。关键授权控件使用本地 JavaScript 做所见即所得交互：可调整、联动约束、校验输入并更新预览；但不接后端、不持久化，仍不是正式前端实现。</div>
+<div class="banner"><strong>评审索引 / 非真实产品界面：</strong>本目录是完整高保真评审稿。关键授权控件使用本地 JavaScript 做所见即所得交互；但不接后端、不持久化，仍不是正式前端实现。</div>
 <div class="grid cols2" style="margin-top:16px">
-  <a class="card linkcard" href="login.html"><h2>本地管理员登录</h2><p class="muted">进入 Dashboard/Settings 前的本地 WebUI 鉴权、passkey 备选和 session 边界。</p><span class="chip danger">新增安全入口</span></a>
+  <a class="card linkcard" href="login.html"><h2>本地管理员登录</h2><p class="muted">进入 Dashboard/Settings 前的本地 WebUI 密码鉴权和 session 边界。</p><span class="chip danger">新增安全入口</span></a>
   <a class="card emph linkcard" href="dashboard.html"><h2>Agent 审批模式</h2><p class="muted">Dashboard、授权码、申请审批、审计与设置。</p><span class="chip">默认模式</span></a>
   <a class="card linkcard" href="manual-mode.html"><h2>人工模式</h2><p class="muted">GitHub Apps、Capability Bindings、Agents、Token/Grants、审计与高级设置。</p><span class="chip">高级模式</span></a>
-  <a class="card linkcard" href="access-model.html"><h2>访问授权与续期模型</h2><p class="muted">区分 agent credential、持久授权、短期 access token 和多 GitHub account。</p><span class="chip danger">模型修正</span></a>
   <a class="card linkcard" href="partial-approval.html"><h2>细粒度部分批准</h2><p class="muted">按 agent、仓库和能力逐项授权，并实时联动约束与最终摘要。</p><span class="chip warn">重点评审</span></a>
   <a class="card linkcard" href="repo-capabilities.html?repo=repo-a"><h2>仓库能力子配置</h2><p class="muted">独立切换 repo-a/repo-b/repo-c，按仓库调整远端分支创建、main 保护、能力矩阵和 merge 门禁。</p><span class="chip warn">新增交互</span></a>
   <a class="card linkcard" href="repository-bootstrap.html"><h2>仓库创建与 main 保护</h2><p class="muted">本地 git 项目创建远端仓库、初始推送、main 保护和失败状态。</p><span class="chip warn">链式高风险</span></a>
