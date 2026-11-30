@@ -39,7 +39,7 @@
 | 分支黑白名单 | [branch-rules.html](../design/high-fidelity/branch-rules.html) | 单个仓库上下文中的写入/删除规则、启禁用、pattern 校验、自定义分支测试与有效结果预览 |
 | Audit | [audit-agent.html](../design/high-fidelity/audit-agent.html) | 审批视角审计、能力请求、重新授权入口、denied/token 元数据详情 |
 | 重新授权 | [reauth.html](../design/high-fidelity/reauth.html) | 显式启动 device flow，不自动续期 |
-| Settings | [settings-agent.html](../design/high-fidelity/settings-agent.html) | 低风险审批偏好与只读安全边界 |
+| Settings | [settings-agent.html](../design/high-fidelity/settings-agent.html) | 低风险审批偏好、本地存储确认、Broker-guided GitHub App manifest 设置与只读安全边界 |
 
 ### 2.3 人工模式
 
@@ -53,7 +53,7 @@
 | 编辑 Agent | [agents-edit.html](../design/high-fidelity/agents-edit.html) | 按 `?agent=` 加载独立上下文、策略上限、禁用、rotation、撤销 grants |
 | Token / Grants | [token-grants.html](../design/high-fidelity/token-grants.html) | scoped token inventory、grant lifecycle、revoke 语义区分、能力与约束摘要 |
 | Audit | [audit-manual.html](../design/high-fidelity/audit-manual.html) | 完整筛选、导出脱敏审计、application→approval→binding→grant/token 链式排障 |
-| Settings | [settings-manual.html](../design/high-fidelity/settings-manual.html) | GitHub App 凭据来源、数据库加密 secret store、master key lifecycle、device flow readiness、本地服务和高风险变更确认 |
+| Settings | [settings-manual.html](../design/high-fidelity/settings-manual.html) | 手工 GitHub App 凭据 fallback、数据库加密 secret store、master key lifecycle、device flow readiness、本地服务和高风险变更确认 |
 
 ## 3. 视觉与交互原则
 
@@ -130,31 +130,37 @@ Approval inbox 也必须按 application 显示独立上下文。三个示例至�
 
 这是对低保真和前一版高保真授权页的范式修正；它仍然是设计提案，最终形态待用户审核并反向冻结 CR-0003。
 
-### 4.7 凭据来源与 secret store 设置
+### 4.7 凭据来源、GitHub App bootstrap 与 secret store 设置
 
-人工模式 Settings 必须明确回答“真实凭据从哪里来”，但不能把错误理解固化成产品界面：本设计不提供“粘贴一个万能满权限 token”的入口，也不提供 GitHub 账号密码、Windows 账号密码、PAT/parent access token 或 master key 明文输入框。
+Settings 必须明确回答“真实凭据从哪里来”，但不能把错误理解固化成产品界面：本设计不提供“粘贴一个万能/满权限 token”的入口，也不提供 GitHub 账号密码、Windows 账号密码、PAT/parent access token 或 master key 明文输入框。一次性满权限 bootstrap token 不是推荐路径：它过宽、撤销不能撤回已经发生的使用，也不能表达滚动 refresh/scoped token 链；GitHub App 的官方 manifest flow 已经能更安全地完成初始化。
 
-正确链路是：
+推荐的用户链路是：
 
 ```text
-GitHub App metadata + write-only client secret
-→ 用户显式 device flow
+Broker 准备 GitHub App manifest
+→ 用户在 GitHub 页面显式确认创建 App
+→ Broker 用临时 code 换取 App metadata、client secret、private key
+→ client secret/private key 加密写入 SQLite secret fields
+→ 用户在 GitHub 页面显式安装 App/选择仓库
+→ 用户显式 device flow 授权
 → refresh token 加密存 SQLite
 → parent access token 仅在 broker 内存缓存
 → scoped child token / grant / broker-mediated execution
 ```
 
-高保真 Settings 因此必须包含以下可交互配置和状态：
+Agent Settings 与 Manual Settings 分工不同：
 
-- GitHub App `host`、名称、`client_id` 是非秘密配置；`client secret` 只能通过 write-only 字段输入，保存后只显示 secret ref，不回显秘密值。demo 校验应拒绝明显呈 PAT/access token 形态的输入，因为那不是 client secret。
-- device flow 只有在 master key/secret store、GitHub App metadata 和 client secret ref 就绪后才可启动；否则必须失败关闭。授权账号 login 由 device flow 结果返回，不要求也不允许手输 GitHub 密码。
+- Agent Settings 面向普通审批用户：提供 Broker-guided manifest wizard、非秘密本地存储确认和 readiness 状态；不提供 client secret/private key/PAT/password 输入框，也不跳转到人工 Settings。manifest bootstrap 必须使用一次性 `state`、loopback callback 和短时限 code exchange，防止把创建完成回调重放到其他本地上下文。
+- Manual Settings 面向高级排障/迁移：保留手工 GitHub App metadata、write-only client secret 和 write-only private key/PEM fallback；保存后只显示 secret refs，不回显秘密值。demo 校验应拒绝明显呈 PAT/access token 形态的输入，因为那不是 GitHub App 秘密材料。
+- 两种模式都必须确认同一组非秘密本地配置：SQLite path 和 Windows Credential Manager target name。二者是公开/非秘密配置；修改后必须重新确认。高级 key lifecycle（初始化、测试、轮换）只在 Manual Settings 暴露；Agent Settings 只允许 Broker 在用户确认后初始化保护并显示状态。
+- device flow 只有在 master key/secret store、GitHub App metadata、client secret ref 和 private key ref 就绪后才可启动；否则必须失败关闭。授权账号 login 由 device flow 结果返回，不要求也不允许手输 GitHub 密码。
 - 一个 GitHub App 授权可以覆盖多个仓库，但仅在 app installation 范围与授权用户权限交集覆盖这些仓库时成立；跨账号、跨 owner 或不同权限边界可能需要多个 GitHub App/授权配置。它不是“一个万能满权限 token”。
-- 数据库加密 secret store 使用已批准的 encrypted SQLite + Windows Credential Manager master key 模型。Settings 可以配置非秘密 SQLite path 和可公开 WCM target name，可以初始化/测试/轮换 master key；master key 值由 broker 随机生成并写入当前用户 WCM，不能手输、查看或备份成普通配置。Windows 账号密码不是该机制的一部分。
-- parent access token 不明文落盘、不显示、不导出；refresh token 只以密文保存。secret store 不可用时，client secret/refresh token 读写和 scoped token 能力必须失败关闭。
+- 数据库加密 secret store 使用已批准的 encrypted SQLite + Windows Credential Manager master key 模型。master key 用于加密 SQLite 中的秘密字段/密文记录，例如 client secret、private key、refresh token 和 scoped token 秘密材料；这不是对整个 SQLite 文件做透明加密。master key 值由 broker 随机生成并写入当前用户 WCM，不能手输、查看或备份成普通配置。Windows 账号密码不是该机制的一部分。
+- parent access token 不明文落盘、不显示、不导出；refresh token 只以密文保存。secret store 不可用时，client secret/private key/refresh token 读写和 scoped token 能力必须失败关闭。
 
 ### 4.8 本地交互 demo 范围
 
-当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认、reauth device flow 状态模拟、master key 初始化/测试/轮换、GitHub App 凭据来源校验/保存和 device flow readiness 链路模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”和凭据链 readiness，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计，秘密输入也不会被保存或回显。
+当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认、reauth device flow 状态模拟、本地存储位置/凭据名称确认、Broker-guided manifest 创建/安装/device flow 链路、master key 初始化/测试/轮换、手工 GitHub App client secret/private key fallback 校验/保存和 device flow readiness 链路模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”和凭据链 readiness，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计，秘密输入也不会被保存或回显。
 
 ## 5. 与低保真基线的保持关系
 
