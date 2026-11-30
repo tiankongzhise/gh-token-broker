@@ -79,6 +79,7 @@ feature 新实现可在各自 ownership 与 domain rules 内继续；任何新�
 5. backend Phase 2 在冻结前暂停。
 6. 2026-11-28 用户进一步修正契约方向：Agent 审批模式必须呈现统一授权心智，只让用户决定 agent 能做什么；GitHub 原生权限、broker 代执行、内部 operation id 和模板细节属于高级/内部层，不应进入审批主流程。
 7. 2026-11-28 用户批准新建 CR-0003，并明确 CR-0003 仍可能调整；CR-0002 暂时保留，但 CR-0003 定稿后必须归档或标记 superseded，不能长期保留过期并行规范。
+8. 2026-11-30 用户确认 WebUI 高保真冻结（`feat/webui-high-fidelity` commit `2014928`，push CI 成功），并要求用语义契约清单对齐 contract branch。对齐结果已写入 CR-0003 §8：Administration replacement、UX grouping、capability 用户层词汇、audit 分层等由设计冻结；path pattern、enforcement substrate 选择、phase boundary 等仍未冻结。高保真冻结不构成契约定稿批准，CR-0003 仍为 proposed。
 
 
 ## 4. 未决事项
