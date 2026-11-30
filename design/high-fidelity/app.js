@@ -1232,6 +1232,8 @@
     return {
       host: 'github.com',
       appName: 'gh-token-broker-dev',
+      accountType: 'personal',
+      accountName: '',
       clientId: '',
       authorizedUser: '',
       appConfigured: false,
@@ -1285,6 +1287,9 @@
     const manifestCompleteBtn = $('[data-agent-manifest-complete]');
     const installCompleteBtn = $('[data-agent-install-complete]');
     const cancelBtn = $('[data-agent-bootstrap-cancel]');
+    const accountTypeInput = $('[data-agent-account-type]');
+    const accountNameInput = $('[data-agent-account-name]');
+    const targetChip = $('[data-agent-target-chip]');
     const storageMessage = $('[data-agent-storage-message]');
     const bootstrapMessage = $('[data-agent-bootstrap-message]');
     let storageArmed = false;
@@ -1294,6 +1299,10 @@
 
     if (sqliteInput) sqliteInput.value = state.sqlitePath;
     if (targetInput) targetInput.value = state.targetName;
+    if (accountTypeInput) accountTypeInput.value = state.accountType || 'personal';
+    if (accountNameInput) accountNameInput.value = state.accountName || '';
+    if (accountTypeInput) accountTypeInput.addEventListener('change', () => { state.accountType = accountTypeInput.value; persistCredentialSetupState(state); render(); });
+    if (accountNameInput) accountNameInput.addEventListener('input', () => { state.accountName = accountNameInput.value.trim(); persistCredentialSetupState(state); render(); });
 
     function note(el, message, danger = false) {
       if (!el) return;
@@ -1317,6 +1326,10 @@
       const installLabel = state.installationState === 'completed' ? '已完成' : (state.installationState === 'waiting_user' ? '等待用户在 GitHub 确认' : '未开始');
       setChip($('[data-agent-installation]'), installLabel, state.installationState === 'completed' ? 'ok' : 'warn');
       setChip($('[data-agent-user-auth]'), state.authorizedUser ? `已授权 · ${state.authorizedUser}` : '未授权', state.authorizedUser ? 'ok' : 'warn');
+      const targetLabel = state.accountName ? `${state.accountType === 'org' ? '组织' : '个人'} · ${state.accountName}` : '未指定';
+      setChip(targetChip, targetLabel, state.accountName ? 'ok' : 'warn');
+      if (accountTypeInput) accountTypeInput.disabled = !!state.appRegistered;
+      if (accountNameInput) accountNameInput.disabled = !!state.appRegistered;
       const ready = state.storageConfirmed && state.masterKeyInitialized;
       if (startBtn) {
         startBtn.disabled = false;
@@ -1376,9 +1389,13 @@
         note(bootstrapMessage, '不能开始：请先在右侧“本地存储确认”中确认 SQLite path/WCM target name，并允许 Broker 初始化 secret store。按钮现在保持可点击，是为了让前置条件可见而不是无反馈。', true);
         return;
       }
+      if (!state.accountName) {
+        note(bootstrapMessage, '不能开始：必须先指定目标 GitHub 账号/组织。Broker 无法替你猜测要在哪个账号下创建 App——个人账号 App 将创建在你在 github.com 当前登录的用户名下，组织 App 创建在指定组织名下。', true);
+        return;
+      }
       state.manifestState = 'waiting_github';
       persistCredentialSetupState(state);
-      note(bootstrapMessage, 'manifest flow 已启动（demo）：真实实现会打开 GitHub 的 App 创建确认页；Broker 不要求 PAT、GitHub 密码或一次性满权限 token。');
+      note(bootstrapMessage, `manifest flow 已启动（demo）：真实实现会打开 GitHub 的 App 创建确认页（目标：${state.accountType === 'org' ? '组织' : '个人账号'} ${state.accountName}）；请确认你在 github.com 登录的是正确身份。Broker 不要求 PAT、GitHub 密码或一次性满权限 token。`);
       render();
     });
 

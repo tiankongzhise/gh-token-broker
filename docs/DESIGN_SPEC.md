@@ -153,6 +153,7 @@ Broker 准备 GitHub App manifest
 Agent Settings 与 Manual Settings 分工不同：
 
 - Agent Settings 面向普通审批用户：提供 Broker-guided manifest wizard、非秘密本地存储确认和 readiness 状态；不提供 client secret/private key/PAT/password 输入框，也不跳转到人工 Settings。manifest bootstrap 必须使用一次性 `state`、loopback callback 和短时限 code exchange，防止把创建完成回调重放到其他本地上下文。
+- manifest wizard 的第一步必须是指定**目标 GitHub 账号**（个人/组织 + 名称），Broker 不能替用户猜测。创建权限不来自任何 token：manifest flow 是浏览器流程，由用户本人在 github.com 的 web session 下显式确认创建——个人账号 App 创建在用户当前登录的 GitHub 用户名下，组织 App 创建在指定组织名下（要求用户是该组织 owner）。界面必须提示用户在确认前核对 github.com 当前登录身份。github.com session 是持久 cookie，正常不需要每次重新登录；每个账号的 App 创建是一次性 bootstrap，之后 refresh chain 持续有效，仅链断开时才 reauth。
 - Manual Settings 面向高级排障/迁移：保留手工 GitHub App metadata、write-only client secret 和 write-only private key/PEM fallback；保存后只显示 secret refs，不回显秘密值。demo 校验应拒绝明显呈 PAT/access token 形态的输入，因为那不是 GitHub App 秘密材料。
 - 两种模式都必须确认同一组非秘密本地配置：SQLite path 和 Windows Credential Manager target name。二者是公开/非秘密配置；修改后必须重新确认。高级 key lifecycle（初始化、测试、轮换）只在 Manual Settings 暴露；Agent Settings 只允许 Broker 在用户确认后初始化保护并显示状态。
 - device flow 只有在 master key/secret store、GitHub App metadata、client secret ref 和 private key ref 就绪后才可启动；否则必须失败关闭。授权账号 login 由 device flow 结果返回，不要求也不允许手输 GitHub 密码。
