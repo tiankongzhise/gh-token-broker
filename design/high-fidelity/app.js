@@ -11,8 +11,13 @@
   const BRANCH_STORAGE_KEY = 'gtbDemoBranchRules';
   const BOOTSTRAP_STORAGE_KEY = 'gtbDemoBootstrapConfig';
   const CREDENTIAL_SETUP_KEY = 'gtbDemoCredentialSetup';
+  const ADMIN_SESSION_KEY = 'gtbDemoAdminSession';
+  const ADMIN_HASH_KEY = 'gtbDemoAdminPasswordHash';
+  const PASSKEY_ENROLL_KEY = 'gtbDemoPasskeyEnrolled';
 
   const REPO_CAP_STORAGE_KEY = 'gtbDemoRepoCapabilities';
+  const REPO_ACCOUNTS = { 'repo-a': 'octo', 'repo-b': 'acme', 'repo-c': 'octo' };
+  function repoDisplay(repoName) { return `${REPO_ACCOUNTS[repoName] || 'octo'}/${repoName}`; }
   const REPO_CAP_DEFAULTS = {
     'repo-a': {
       decision: '批准并使用自定义子集',
@@ -203,7 +208,7 @@
   }
 
   function findOverviewCell(repo) {
-    const row = $$('tr').find((tr) => text(tr.cells && tr.cells[0]) === `octo/${repo}`);
+    const row = $$('tr').find((tr) => text(tr.cells && tr.cells[0]) === `${repoDisplay(repo)}`);
     if (!row || !row.cells[2]) return null;
     row.cells[2].dataset.summary = repo;
     return row.cells[2];
@@ -347,7 +352,7 @@
         const caps = state[repoName];
         const meta = repoDecisionMeta(caps);
         const active = repoName === current;
-        return `<button class="btn ${active ? 'primary' : ''}" type="button" data-repo-tab="${repoName}">octo/${repoName} · ${meta.label}${caps.saved ? '' : ' · 未保存'}</button>`;
+        return `<button class="btn ${active ? 'primary' : ''}" type="button" data-repo-tab="${repoName}">${repoDisplay(repoName)} · ${meta.label}${caps.saved ? '' : ' · 未保存'}</button>`;
       }).join('') + '<button class="btn danger" type="button" data-new-repo-jump>octo/new-repo-1 · 待创建资源</button>';
     }
 
@@ -396,7 +401,7 @@
         ? '<div class="banner danger" style="margin-top:12px">按申请上限批准会把各项能力扩大到 agent 申请的上限；旧约束确认失效，必须逐项重新确认。</div>'
         : '';
       editor.innerHTML = `<section class="card emph" data-current-repo="${current}">
-        <div class="between"><h2>octo/${current}</h2><span class="chip ${meta.kind}">${meta.label}</span></div>
+        <div class="between"><h2>${repoDisplay(current)}</h2><span class="chip ${meta.kind}">${meta.label}</span></div>
         <h3>agent 申请说明（未验证）</h3>
         <table class="table"><tr><td>申请理由</td><td>${escapeHtml(req.reason)}</td></tr><tr><td>准备如何使用</td><td>${escapeHtml(req.use)}</td></tr><tr><td>必要性</td><td>${escapeHtml(req.necessity)}</td></tr><tr><td>边界情况</td><td>${escapeHtml(req.boundary)}</td></tr></table>
         <div class="banner info" style="margin-top:12px">这些说明只用于帮助判断，不是安全事实。最终仍以下面的能力矩阵和约束为准。</div>
@@ -603,15 +608,15 @@
     function updateBranchContext() {
       const context = document.querySelector('[data-branch-context]');
       if (context) {
-        context.textContent = `当前仓库：octo/${current}。本页只加载这个仓库的分支规则编辑器，不包含其他仓库的规则内容；要配置其他仓库，请返回对应仓库的能力子配置页进入。`;
+        context.textContent = `当前仓库：${repoDisplay(current)}。本页只加载这个仓库的分支规则编辑器，不包含其他仓库的规则内容；要配置其他仓库，请返回对应仓库的能力子配置页进入。`;
       }
       const cancel = document.querySelector('[data-branch-cancel]');
       if (cancel) cancel.href = `repo-capabilities.html?repo=${current}`;
       const saveReturnButton = document.querySelector('[data-branch-save-return]');
       if (saveReturnButton) saveReturnButton.textContent = repoDenied(current) ? `返回 ${current} 仓库能力` : `保存 ${current} 规则并返回仓库能力`;
       const heading = document.querySelector('.pagehead h1');
-      if (heading) heading.textContent = `octo/${current} 分支黑白名单`;
-      document.title = `octo/${current} 分支规则 — GH Token Broker`;
+      if (heading) heading.textContent = `${repoDisplay(current)} 分支黑白名单`;
+      document.title = `${repoDisplay(current)} 分支规则 — GH Token Broker`;
     }
 
     function persistBranchState(repoName) {
@@ -743,12 +748,12 @@
       if (!section) return;
       if (repoDenied(repoName)) {
         section.className = 'card is-disabled';
-        section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip danger">仓库已拒绝</span></div><div class="banner danger">该仓库在当前 application 中被整体拒绝；不创建授权，分支规则不可编辑。若要查看分支规则编辑态，必须先在仓库能力子配置页把该仓库改为批准/自定义子集。</div>`;
+        section.innerHTML = `<div class="between"><h2>${repoDisplay(repoName)}</h2><span class="chip danger">仓库已拒绝</span></div><div class="banner danger">该仓库在当前 application 中被整体拒绝；不创建授权，分支规则不可编辑。若要查看分支规则编辑态，必须先在仓库能力子配置页把该仓库改为批准/自定义子集。</div>`;
         return;
       }
       section.className = 'card emph';
       const caps = loadRepoCapStates()[repoName] || {};
-      section.innerHTML = `<div class="between"><h2>octo/${repoName}</h2><span class="chip warn">该仓库独立规则</span></div>
+      section.innerHTML = `<div class="between"><h2>${repoDisplay(repoName)}</h2><span class="chip warn">该仓库独立规则</span></div>
         <div class="banner info" style="margin-bottom:12px">能力矩阵上下文：创建远端分支=${escapeHtml(caps.createBranch || '未配置')}；写入/更新=${escapeHtml(caps.write || '未配置')}；删除=${escapeHtml(caps.deleteBranch || '未配置')}；main保护=${escapeHtml(caps.mainProtection || '未配置')}。本页只编辑分支名黑白名单和删除条件，不替代这些仓库级能力开关。</div>
         <div class="grid cols2">
           <div>
@@ -940,11 +945,11 @@
     const simpleApplications = {
       'app-cli-001': {
         risk: 'medium',
-        html: `<div class="between"><h2>Local CLI Agent</h2><span class="chip warn" data-application-status>窄范围写申请</span></div><div class="banner info">这是本地 CLI/git helper 的独立申请示例，不是 Devin Coding Agent。它只请求 repo-c 的窄范围写能力，不涉及 repo-a/repo-b、main 保护、merge、删除分支或仓库创建。</div><table class="table"><tr><th>范围</th><th>申请能力</th><th>min_ttl</th><th>建议</th></tr><tr><td>octo/repo-c</td><td>读取；创建/更新 <span class="code inline">agent/cli-*</span> 分支；最多创建/更新 1 个 PR</td><td>1h</td><td><span class="chip warn">按窄范围批准</span></td></tr><tr><td>未申请能力</td><td>删除分支、merge、issues、main 保护、仓库创建、设置/协作者</td><td>—</td><td><span class="chip danger">明确拒绝</span></td></tr></table><h3>agent 申请说明（未验证）</h3><table class="table"><tr><td>申请理由</td><td>本地实验脚本需要把一个 bugfix 分支推到 repo-c 并打开一个 PR 供用户检查。</td></tr><tr><td>准备如何使用</td><td>读取 repo-c，推送一个 <span class="code inline">agent/cli-*</span> 分支，创建或更新一个 PR。</td></tr><tr><td>必要性</td><td>只读无法提交补丁；不需要删除分支、merge 或仓库级管理操作。</td></tr><tr><td>边界情况</td><td>只创建一个实验分支；不写 main/release；不 force push；不删除分支；无 CI 不 merge。</td></tr></table><div class="banner info">自述用途与申请上限基本一致，风险明显低于 Devin 的批量高风险申请；但自述仍未验证。</div><div class="row wrap"><a class="btn primary" href="#approved" data-approval-action="approve">按窄范围批准</a><a class="btn danger" href="#rejected" data-approval-action="reject">拒绝申请</a></div><div id="approved" class="target-note">批准确认示意：只覆盖 repo-c 的窄范围写和一个 PR，不覆盖其他仓库或高风险能力。</div><div id="rejected" class="target-note danger-note">拒绝确认示意：拒绝会返回机器可读结果并写审计。</div>`
+        html: `<div class="between"><h2>Local CLI Agent</h2><span class="chip warn" data-application-status>窄范围写申请</span></div><div class="banner info">这是本地 CLI/git helper 的独立申请示例，不是 Devin Coding Agent。它只请求 repo-c 的窄范围写能力，不涉及 repo-a/repo-b、main 保护、merge、删除分支或仓库创建。</div><table class="table"><tr><th>范围</th><th>申请能力</th><th>token TTL（不是授权期限）</th><th>建议</th></tr><tr><td>octo/repo-c</td><td>读取；创建/更新 <span class="code inline">agent/cli-*</span> 分支；最多创建/更新 1 个 PR</td><td>1h</td><td><span class="chip warn">按窄范围批准</span></td></tr><tr><td>未申请能力</td><td>删除分支、merge、issues、main 保护、仓库创建、设置/协作者</td><td>—</td><td><span class="chip danger">明确拒绝</span></td></tr></table><h3>agent 申请说明（未验证）</h3><table class="table"><tr><td>申请理由</td><td>本地实验脚本需要把一个 bugfix 分支推到 repo-c 并打开一个 PR 供用户检查。</td></tr><tr><td>准备如何使用</td><td>读取 repo-c，推送一个 <span class="code inline">agent/cli-*</span> 分支，创建或更新一个 PR。</td></tr><tr><td>必要性</td><td>只读无法提交补丁；不需要删除分支、merge 或仓库级管理操作。</td></tr><tr><td>边界情况</td><td>只创建一个实验分支；不写 main/release；不 force push；不删除分支；无 CI 不 merge。</td></tr></table><div class="banner info">自述用途与申请上限基本一致，风险明显低于 Devin 的批量高风险申请；但自述仍未验证。</div><div class="row wrap"><a class="btn primary" href="#approved" data-approval-action="approve">按窄范围批准</a><a class="btn danger" href="#rejected" data-approval-action="reject">拒绝申请</a></div><div id="approved" class="target-note">批准确认示意：只覆盖 octo/repo-c 的窄范围写和一个 PR；授权持续有效，1h 只是每次 token 寿命。</div><div id="rejected" class="target-note danger-note">拒绝确认示意：拒绝会返回机器可读结果并写审计。</div>`
       },
       'app-research-001': {
         risk: 'low',
-        html: `<div class="between"><h2>Research Bot</h2><span class="chip ok" data-application-status>只读低权限申请</span></div><div class="banner info">这是只读研究 agent 的独立申请示例。它只请求 repo-a 30 分钟读取能力，没有任何写入、PR、merge、删除或仓库创建能力。</div><table class="table"><tr><th>范围</th><th>申请能力</th><th>min_ttl</th><th>建议</th></tr><tr><td>octo/repo-a</td><td>读取仓库内容和公开 PR/issue 元数据</td><td>30m</td><td><span class="chip ok">低风险，可批准</span></td></tr><tr><td>未申请能力</td><td>所有写入、PR、merge、删除、main 保护、仓库创建、设置/协作者</td><td>—</td><td><span class="chip danger">明确拒绝</span></td></tr></table><h3>agent 申请说明（未验证）</h3><table class="table"><tr><td>申请理由</td><td>汇总 repo-a 最近 PR 和 issue 状态，生成只读研究摘要。</td></tr><tr><td>准备如何使用</td><td>只读取仓库内容和公开元数据，不创建分支、PR 或评论。</td></tr><tr><td>必要性</td><td>需要短期读取权限完成汇总；30 分钟足够。</td></tr><tr><td>边界情况</td><td>不写入、不下载秘密、不访问其他仓库；超时后授权失效。</td></tr></table><div class="banner info">申请上限与自述一致且全部只读；低风险申请可以使用更低摩擦确认，但仍写审计。</div><div class="row wrap"><a class="btn primary" href="#approved" data-approval-action="approve">批准只读申请</a><a class="btn danger" href="#rejected" data-approval-action="reject">拒绝申请</a></div><div id="approved" class="target-note">批准示意：只授予 repo-a 30 分钟读取能力，不包含任何写入。</div><div id="rejected" class="target-note danger-note">拒绝确认示意：拒绝会返回机器可读结果并写审计。</div>`
+        html: `<div class="between"><h2>Research Bot</h2><span class="chip ok" data-application-status>只读低权限申请</span></div><div class="banner info">这是只读研究 agent 的独立申请示例。它只请求 acme/public-research 30 分钟 token TTL 的读取能力，没有任何写入、PR、merge、删除或仓库创建能力。</div><table class="table"><tr><th>范围</th><th>申请能力</th><th>token TTL（不是授权期限）</th><th>建议</th></tr><tr><td>acme/public-research</td><td>读取仓库内容和公开 PR/issue 元数据</td><td>30m</td><td><span class="chip ok">低风险，可批准</span></td></tr><tr><td>未申请能力</td><td>所有写入、PR、merge、删除、main 保护、仓库创建、设置/协作者</td><td>—</td><td><span class="chip danger">明确拒绝</span></td></tr></table><h3>agent 申请说明（未验证）</h3><table class="table"><tr><td>申请理由</td><td>汇总 acme/public-research 最近 PR 和 issue 状态，生成只读研究摘要。</td></tr><tr><td>准备如何使用</td><td>只读取仓库内容和公开元数据，不创建分支、PR 或评论。</td></tr><tr><td>必要性</td><td>需要短期读取权限完成汇总；30 分钟足够。</td></tr><tr><td>边界情况</td><td>不写入、不下载秘密、不访问其他仓库；token 超时后可在原授权下重新申请；授权本身不因此失效。</td></tr></table><div class="banner info">申请上限与自述一致且全部只读；低风险申请可以使用更低摩擦确认，但仍写审计。</div><div class="row wrap"><a class="btn primary" href="#approved" data-approval-action="approve">批准只读申请</a><a class="btn danger" href="#rejected" data-approval-action="reject">拒绝申请</a></div><div id="approved" class="target-note">批准示意：只授予 acme/public-research 读取能力，不包含任何写入；30 分钟只是 token TTL，授权本身持续有效。</div><div id="rejected" class="target-note danger-note">拒绝确认示意：拒绝会返回机器可读结果并写审计。</div>`
       }
     };
     const requested = new URLSearchParams(location.search).get('app') || 'app-devin-001';
@@ -1006,9 +1011,64 @@
         ? '已在浏览器内 demo 标记 Devin Coding Agent 的复杂申请为全部批准；未持久化，也未签发任何凭据。'
         : current === 'app-cli-001'
           ? '已在浏览器内 demo 批准 Local CLI Agent 的窄范围申请：仅 repo-c、agent/cli-* 分支和一个 PR。'
-          : '已在浏览器内 demo 批准 Research Bot 的 repo-a 30 分钟只读申请。';
+          : '已在浏览器内 demo 批准 Research Bot 的 acme/public-research 只读申请。';
       showTarget('approved', message);
     });
+  }
+
+
+  function initAccessModelPage() {
+    const root = $('[data-access-model]');
+    if (!root) return;
+    const agent = $('[data-am-agent]', root);
+    const account = $('[data-am-account]', root);
+    const approval = $('[data-am-approval]', root);
+    const accountState = $('[data-am-account-state]', root);
+    const issue = $('[data-am-issue]', root);
+    const renew = $('[data-am-renew]', root);
+    const status = $('[data-am-token-status]', root);
+    const result = $('[data-am-result]', root);
+    let sequence = 0;
+    let tokenMeta = null;
+
+    function failureReason() {
+      if (approval.value === 'revoked') return '不能签发：用户已撤销持久授权。token 过期续签不会恢复授权。';
+      if (approval.value === 'changed') return '不能签发：用户已修改授权边界；agent 必须提交/匹配新的授权决定，不能沿用旧 token 权限。';
+      if (accountState.value === 'reauth') return `不能签发：github.com/${account.value} 的 GitHub 授权链为 reauth_required。这里需要用户重新完成 GitHub account 授权，不需要重新审批 agent 权限。`;
+      return '';
+    }
+
+    function renderIdle() {
+      setChip(status, tokenMeta ? `${tokenMeta.id} · active` : '尚无 token', tokenMeta ? 'ok' : 'warn');
+    }
+
+    function issueToken(kind) {
+      const reason = failureReason();
+      if (reason) {
+        result.classList.add('danger-note');
+        result.textContent = reason;
+        setChip(status, '签发失败关闭', 'danger');
+        return;
+      }
+      sequence += 1;
+      tokenMeta = { id: `tok_demo_${sequence}`, account: account.value, agent: agent.value };
+      setChip(status, `${tokenMeta.id} · active · 2h`, 'ok');
+      result.classList.remove('danger-note');
+      result.textContent = `${kind === 'renew' ? '续签成功' : '签发成功'}：agent credential 已认证，持久授权未修改/撤销，github.com/${account.value} 授权链有效。broker 只返回短期 scoped access token 给执行通道；UI 只显示 metadata/hash。过期后可再次申请，不需要用户重新审批。`;
+    }
+
+    if (issue) issue.addEventListener('click', () => issueToken('issue'));
+    if (renew) renew.addEventListener('click', () => {
+      if (!tokenMeta) {
+        result.classList.add('danger-note');
+        result.textContent = '不能续签：还没有已签发 token。请先模拟首次签发。';
+        setChip(status, '续签失败关闭', 'danger');
+        return;
+      }
+      issueToken('renew');
+    });
+    [agent, account, approval, accountState].filter(Boolean).forEach((control) => control.addEventListener('change', renderIdle));
+    renderIdle();
   }
 
   function initAuditFilters() {
@@ -1044,6 +1104,128 @@
     filterCard.addEventListener('change', apply);
     filterCard.addEventListener('input', apply);
     apply();
+  }
+
+
+  function currentPageName() {
+    return location.pathname.split('/').pop() || 'index.html';
+  }
+
+  function initAuthGuard() {
+    const page = currentPageName();
+    if (page === 'login.html' || page === 'index.html') return true;
+    if (sessionStorage.getItem(ADMIN_SESSION_KEY) === 'active') return true;
+    const next = page + location.search + location.hash;
+    location.replace('login.html?next=' + encodeURIComponent(next));
+    return false;
+  }
+
+  async function demoSha256(value) {
+    const bytes = new TextEncoder().encode(value);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function initLoginPage() {
+    if (!location.pathname.endsWith('login.html')) return;
+    const setupPassword = $('[data-setup-password]');
+    const setupConfirm = $('[data-setup-confirm]');
+    const setupBtn = $('[data-setup-admin]');
+    const setupMessage = $('[data-setup-message]');
+    const loginPassword = $('[data-login-password]');
+    const loginBtn = $('[data-login-submit]');
+    const passkeyEnrollBtn = $('[data-passkey-enroll]');
+    const passkeyBtn = $('[data-passkey-login]');
+    const logoutBtn = $('[data-logout]');
+    const loginMessage = $('[data-login-message]');
+    const next = new URLSearchParams(location.search).get('next') || 'dashboard.html';
+    let setupArmed = false;
+
+    function note(el, message, danger = false) {
+      if (!el) return;
+      el.textContent = message;
+      el.classList.toggle('danger-note', danger);
+    }
+
+    function render() {
+      const active = sessionStorage.getItem(ADMIN_SESSION_KEY) === 'active';
+      setChip($('[data-login-session-status]'), active ? '已登录（demo）' : '未登录', active ? 'ok' : 'warn');
+    }
+
+    if (setupBtn) setupBtn.addEventListener('click', () => {
+      const password = setupPassword ? setupPassword.value : '';
+      const confirm = setupConfirm ? setupConfirm.value : '';
+      if (password.length < 8) {
+        note(setupMessage, '不能初始化：demo 密码至少 8 位。真实实现还应加入强度/锁定策略。', true);
+        return;
+      }
+      if (password !== confirm) {
+        note(setupMessage, '不能初始化：两次输入不一致。', true);
+        return;
+      }
+      if (!setupArmed) {
+        setupArmed = true;
+        setupBtn.textContent = '再次确认初始化管理员';
+        note(setupMessage, '初始化会创建 broker-local 管理员校验材料；再次点击确认。demo 不保存明文密码。', true);
+        return;
+      }
+      demoSha256(password).then((hash) => {
+        sessionStorage.setItem(ADMIN_HASH_KEY, hash);
+        if (setupPassword) setupPassword.value = '';
+        if (setupConfirm) setupConfirm.value = '';
+        setupArmed = false;
+        setupBtn.textContent = '初始化管理员';
+        note(setupMessage, '已在浏览器内 demo 初始化管理员：只保存哈希形态校验材料，不保存明文。现在请登录。');
+      }).catch(() => note(setupMessage, '当前浏览器不支持 demo 哈希计算；请改用 passkey demo 登录。', true));
+    });
+
+    if (loginBtn) loginBtn.addEventListener('click', () => {
+      const expected = sessionStorage.getItem(ADMIN_HASH_KEY) || '';
+      const password = loginPassword ? loginPassword.value : '';
+      if (!expected) {
+        note(loginMessage, '尚未初始化本地管理员；请先完成初始化或使用 passkey demo。', true);
+        return;
+      }
+      demoSha256(password).then((hash) => {
+        if (hash !== expected) {
+          note(loginMessage, '登录失败：密码不匹配。真实实现应限速/锁定并写审计。', true);
+          return;
+        }
+        sessionStorage.setItem(ADMIN_SESSION_KEY, 'active');
+        if (loginPassword) loginPassword.value = '';
+        render();
+        note(loginMessage, '登录成功（demo）：正在进入受保护页面。');
+        setTimeout(() => { window.location.href = next; }, 250);
+      });
+    });
+
+    if (passkeyEnrollBtn) passkeyEnrollBtn.addEventListener('click', () => {
+      if (!sessionStorage.getItem(ADMIN_HASH_KEY)) {
+        note(setupMessage, '不能启用 passkey：必须先初始化 broker-local 管理员。真实实现应通过 WebAuthn/Windows Hello 完成 enrolment。', true);
+        return;
+      }
+      sessionStorage.setItem(PASSKEY_ENROLL_KEY, 'yes');
+      note(setupMessage, 'passkey 已启用（demo）：真实实现这里应完成 WebAuthn/Windows Hello enrolment，不应保存秘密明文。');
+    });
+
+    if (passkeyBtn) passkeyBtn.addEventListener('click', () => {
+      if (!sessionStorage.getItem(ADMIN_HASH_KEY) || sessionStorage.getItem(PASSKEY_ENROLL_KEY) !== 'yes') {
+        note(loginMessage, '不能使用 passkey demo：必须先初始化管理员并单独启用 passkey。', true);
+        return;
+      }
+      sessionStorage.setItem(ADMIN_SESSION_KEY, 'active');
+      render();
+      note(loginMessage, 'passkey 登录成功（demo）：真实实现应使用 WebAuthn/Windows Hello，而不是绕过验证。');
+      setTimeout(() => { window.location.href = next; }, 250);
+    });
+
+    if (logoutBtn) logoutBtn.addEventListener('click', () => {
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      render();
+      note(loginMessage, '已退出 demo session。再次访问 Dashboard/Settings 会回到本页。');
+    });
+
+    render();
   }
 
   function defaultCredentialSetupState() {
@@ -1107,6 +1289,8 @@
     const bootstrapMessage = $('[data-agent-bootstrap-message]');
     let storageArmed = false;
     let storageDirty = false;
+    let importedPrivateKey = '';
+    let importedPrivateKeyName = '';
 
     if (sqliteInput) sqliteInput.value = state.sqlitePath;
     if (targetInput) targetInput.value = state.targetName;
@@ -1238,6 +1422,7 @@
     const clientIdInput = $('[data-cred-client-id]');
     const secretInput = $('[data-cred-client-secret]');
     const privateKeyInput = $('[data-cred-private-key]');
+    const privateKeyFileInput = $('[data-cred-private-key-file]');
     const sqlitePathInput = $('[data-key-sqlite-path]');
     const targetInput = $('[data-key-target]');
     const saveBtn = $('[data-cred-save]');
@@ -1256,6 +1441,8 @@
     let rotateArmed = false;
     let storageArmed = false;
     let storageDirty = false;
+    let importedPrivateKey = '';
+    let importedPrivateKeyName = '';
 
     if (hostInput) hostInput.value = state.host;
     if (appNameInput) appNameInput.value = state.appName;
@@ -1305,19 +1492,42 @@
       const appName = appNameInput ? appNameInput.value.trim() : '';
       const clientId = clientIdInput ? clientIdInput.value.trim() : '';
       const secret = secretInput ? secretInput.value.trim() : '';
-      const privateKey = privateKeyInput ? privateKeyInput.value.trim() : '';
+      const pastedPrivateKey = privateKeyInput ? privateKeyInput.value.trim() : '';
+      const privateKey = importedPrivateKey || pastedPrivateKey;
       if (!host || /\s/.test(host) || host.includes('/')) return '不能保存：host 必须是 github.com 或 GitHub Enterprise 主机名，不能包含路径或空白字符。';
       if (!appName) return '不能保存：App 名称不能为空。';
       if (!clientId || clientId.length < 8) return '不能保存：client_id 缺失或过短。';
       if (!secret) return '不能保存：完整 scoped token demo 需要 write-only client secret。';
       if (/^(ghp|gho|ghu|ghs|ghr)_/.test(secret) || secret.startsWith('github_pat_')) return '不能保存：client secret 输入值看起来像 GitHub token/PAT，不是 GitHub App client secret。这里不提供 token 粘贴入口。';
       if (secret.length < 8) return '不能保存：client secret 演示值过短。';
+      if (importedPrivateKey && pastedPrivateKey) return '不能保存：private key 的 write-only 粘贴和 .pem 导入只能任选其一；请清空其中一种后再保存。';
       if (!privateKey) return '不能保存：GitHub App private key/PEM 缺失。手工 fallback 需要同时配置 client secret 和 private key；更推荐使用 Broker-guided manifest flow。';
       if (/^(ghp|gho|ghu|ghs|ghr)_/.test(privateKey) || privateKey.startsWith('github_pat_')) return '不能保存：private key 字段中看起来是 GitHub token/PAT，不是 PEM/私钥材料。';
       const pemShape = /BEGIN\s+[A-Z0-9\s-]*PRIVATE\s+KEY/i.test(privateKey) && /END\s+[A-Z0-9\s-]*PRIVATE\s+KEY/i.test(privateKey);
       if (!pemShape) return '不能保存：private key/PEM 演示值缺少 PEM 边界形态。demo 不保存该值，但需要验证字段没有误填成普通 token。';
       return '';
     }
+
+    if (privateKeyFileInput) privateKeyFileInput.addEventListener('change', () => {
+      const file = privateKeyFileInput.files && privateKeyFileInput.files[0];
+      importedPrivateKey = '';
+      importedPrivateKeyName = '';
+      if (!file) {
+        credentialDirty = true;
+        render();
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        importedPrivateKey = String(reader.result || '');
+        importedPrivateKeyName = file.name || 'pem file';
+        credentialDirty = true;
+        note(credMessage, `已读取 PEM 导入文件 ${importedPrivateKeyName}（demo 仅内存暂存用于校验，不会持久化）。保存前仍会二次确认。`);
+        render();
+      };
+      reader.onerror = () => note(credMessage, '无法读取所选 PEM 文件；请重新选择或改用 write-only 粘贴。', true);
+      reader.readAsText(file);
+    });
 
     [hostInput, appNameInput, clientIdInput, secretInput, privateKeyInput].filter(Boolean).forEach((input) => {
       input.addEventListener('input', () => {
@@ -1461,6 +1671,9 @@
       }
       if (secretInput) secretInput.value = '';
       if (privateKeyInput) privateKeyInput.value = '';
+      if (privateKeyFileInput) privateKeyFileInput.value = '';
+      importedPrivateKey = '';
+      importedPrivateKeyName = '';
       persistCredentialSetupState(state);
       saveArmed = false;
       credentialDirty = false;
@@ -1582,7 +1795,7 @@
         fingerprint: 'sha256:9f2a…',
         status: 'enabled',
         host: 'github.com',
-        resources: 'repo-a、repo-b、repo-c；可提交 new-repo-N 创建申请',
+        resources: 'octo/repo-a、octo/repo-c、acme/repo-b；可提交 octo/new-repo-N 创建申请',
         applicationId: 'app-devin-001',
         applicationLabel: '3 repos + new-repo-1 · 批量高风险申请',
         fixedDeny: '删除仓库、解除/弱化 protection、settings、协作者、force push、直接写 main',
@@ -1604,7 +1817,7 @@
         fingerprint: 'sha256:71bc…',
         status: 'enabled',
         host: 'github.com',
-        resources: '仅 repo-c',
+        resources: '仅 octo/repo-c',
         applicationId: 'app-cli-001',
         applicationLabel: 'repo-c · agent/cli-* + 1 个 PR · 窄范围申请',
         fixedDeny: '删除分支、merge、issues、main 保护、仓库创建、settings、协作者、force push、main/release 写入',
@@ -1626,9 +1839,9 @@
         fingerprint: 'sha256:aa10…',
         status: 'enabled',
         host: 'github.com',
-        resources: '仅 repo-a read-only',
+        resources: '仅 acme/public-research read-only',
         applicationId: 'app-research-001',
-        applicationLabel: 'repo-a · read-only · 30m',
+        applicationLabel: 'acme/public-research · read-only · token TTL 30m',
         fixedDeny: '所有写入、分支操作、PR、merge、删除、main 保护、仓库创建、settings、协作者',
         implementation: '只读 scoped token 或 broker-mediated read；任何写操作都应被策略和执行层双重拒绝。',
         ceiling: {
@@ -1710,7 +1923,7 @@
           <div class="row wrap" style="margin-top:12px"><button class="btn primary" type="button" data-agent-action="save">保存策略上限</button><button class="btn danger" type="button" data-agent-action="disable">禁用</button><span class="muted small" data-agent-save-state></span></div>
           <div id="saved" class="target-note">保存示意。</div><div id="disable-agent" class="target-note danger-note">禁用确认示意。</div>
         </section>
-        <section class="card"><h2>当前申请与执行映射</h2><table class="table"><tr><td>当前 application</td><td><a href="approval-inbox.html?app=${escapeHtml(profile.applicationId)}">${escapeHtml(profile.applicationLabel)}</a></td></tr><tr><td>授权语义</td><td>application 只能在这些上限内逐项批准；任何实际授权都按仓库/资源实例记录。</td></tr><tr><td>高级执行映射</td><td>${escapeHtml(profile.implementation)}</td></tr></table>
+        <section class="card"><h2>当前申请与执行映射</h2><table class="table"><tr><td>当前 application</td><td><a href="approval-inbox.html?app=${escapeHtml(profile.applicationId)}">${escapeHtml(profile.applicationLabel)}</a></td></tr><tr><td>授权语义</td><td>application 只能在这些上限内逐项批准；任何实际授权都按 GitHub account + 仓库/资源实例记录。批准后授权持续有效，短期 token 过期可在原授权下续签。</td></tr><tr><td>高级执行映射</td><td>${escapeHtml(profile.implementation)}</td></tr></table>
           <h3>credential rotation</h3><p class="muted">轮换后旧 credential 立即失效；新明文只显示一次。rotation 不扩大任何能力。</p><div class="row wrap"><button class="btn" type="button" data-agent-action="rotate">轮换 credential</button><button class="btn danger" type="button" data-agent-action="revoke-grants">撤销相关 grants</button></div>
           <div id="rotated" class="target-note">轮换确认示意：记录 agent_credential_rotated。</div><div id="revoke-grants" class="target-note danger-note">撤销 grants 确认示意：只影响未兑换/未过期 grant，不伪造已用 token 立即失效。</div>
         </section>
@@ -2146,12 +2359,15 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    if (!initAuthGuard()) return;
+    initLoginPage();
     initPartialApproval();
     initRepoCapabilities();
     initBranchRules();
     initBootstrap();
     initAuthorizationCode();
     initApprovalInbox();
+    initAccessModelPage();
     initAuditFilters();
     initSettingsPages();
     initGithubApps();

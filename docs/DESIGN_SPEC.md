@@ -24,13 +24,15 @@
 | 页面 | 文件 | 评审重点 |
 |---|---|---|
 | 高保真索引 | [index.html](../design/high-fidelity/index.html) | 页面清单、完整性修正说明 |
+| 本地管理员登录 | [login.html](../design/high-fidelity/login.html) | broker-local 管理员初始化/登录、passkey 备选、session 与 CSRF 边界；受保护页面未登录时重定向 |
 | 状态与危险确认 | [states.html](../design/high-fidelity/states.html) | 空状态、policy denied、secret store、revoke 区分 |
 
 ### 2.2 Agent 审批模式
 
 | 页面 | 文件 | 评审重点 |
 |---|---|---|
-| Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、最近事件均可点击 |
+| Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、最近事件均可点击；登录后访问 |
+| 访问授权与续期模型 | [access-model.html](../design/high-fidelity/access-model.html) | agent 注册、持久 authorization decision、短期 token 签发/续签、多 GitHub account fail-closed 模拟 |
 | 生成授权码 | [authorization-code.html](../design/high-fidelity/authorization-code.html) | 一次性/短寿命/用途限制/撤销状态 |
 | Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 三个独立申请/agent 示例、按 application 切换详情、风险差异、agent 自述理由/必要性/边界、批准/拒绝入口 |
 | 部分批准与能力授权 | [partial-approval.html](../design/high-fidelity/partial-approval.html) | 统一审批摘要、agent 申请说明、仓库/资源级能力摘要、子配置入口与最终决定 |
@@ -158,15 +160,28 @@ Agent Settings 与 Manual Settings 分工不同：
 - 数据库加密 secret store 使用已批准的 encrypted SQLite + Windows Credential Manager master key 模型。master key 用于加密 SQLite 中的秘密字段/密文记录，例如 client secret、private key、refresh token 和 scoped token 秘密材料；这不是对整个 SQLite 文件做透明加密。master key 值由 broker 随机生成并写入当前用户 WCM，不能手输、查看或备份成普通配置。Windows 账号密码不是该机制的一部分。
 - parent access token 不明文落盘、不显示、不导出；refresh token 只以密文保存。secret store 不可用时，client secret/private key/refresh token 读写和 scoped token 能力必须失败关闭。
 
-### 4.8 本地交互 demo 范围
 
-当前高保真demo的关键控件均应产生可见的浏览器内行为：授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认、reauth device flow 状态模拟、本地存储位置/凭据名称确认、Broker-guided manifest 创建/安装/device flow 链路、master key 初始化/测试/轮换、手工 GitHub App client secret/private key fallback 校验/保存和 device flow readiness 链路模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”和凭据链 readiness，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计，秘密输入也不会被保存或回显。
+### 4.8 多 GitHub account、持久授权、短期 token 与本地登录修正提案
+
+本轮高保真明确修正此前的单账号和“授权等同于短期 token”误区。它是设计修正提案，尚未冻结为正式规划：
+
+- `GitHub account` 是授权维度的一部分，完整审批语义应理解为 `agent / GitHub account / resource / capability / constraints`。
+- 不同 GitHub account 的 App installation、device flow refresh chain、revocation、reauth 和 scoped token 签发状态必须独立记录；一个 account 的 `reauth_required` 只阻断该 account 的资源，不应误判为所有授权失效。
+- 用户批准形成的是持久 `authorization decision`：在用户修改或撤销前持续有效。每次执行签发的 scoped access token 只是短期凭据，例如 2 小时；token 过期不等于授权过期。
+- agent 使用独立 `agent credential` 调用 broker API。token 过期后，agent 可重新申请新的短期 token；只要持久授权未修改/撤销、agent 未禁用、对应 GitHub account 授权链仍有效且约束仍可满足，就不需要用户重新审批。
+- agent credential、持久授权、短期 token、GitHub refresh chain 和人类 WebUI session 是不同信任域，不能互相替代。
+- Dashboard、Settings、manual 页面和本地 API 不能再假设“绑定 127.0.0.1 就足够”。loopback bind 只是网络暴露控制，不是认证。高保真新增 `login.html` 建模 broker-local 管理员登录；真实实现应由后端强制 session 认证、CSRF、高风险管理操作 step-up，并可优先评估 passkey/Windows Hello。
+- Manual fallback 的 private key/PEM 同时支持 write-only 粘贴和 `.pem` 文件导入，但两种方式必须二选一；秘密不回显、不写入 `sessionStorage`，只保留 secret ref/readiness 状态。
+
+### 4.9 本地交互 demo 范围
+
+当前高保真demo的关键控件均应产生可见的浏览器内行为：本地管理员初始化/登录/未登录重定向、访问授权与短期 token 续签模拟、授权码复制/撤销、多 agent 申请切换/批准/拒绝、仓库能力子配置页切换/编辑/保存、能力授权联动、分支规则与独立删除条件编辑、仓库创建链式步骤、子配置页保存并返回、审计筛选、设置保存、GitHub App 元数据表单、多 agent 独立编辑、禁用/rotation 二次确认、capability binding no-bypass 模拟、token/grant revoke 二次确认、reauth device flow 状态模拟、本地存储位置/凭据名称确认、Broker-guided manifest 创建/安装/device flow 链路、master key 初始化/测试/轮换、手工 GitHub App client secret/private key fallback 校验/保存、PEM write-only 粘贴或文件导入二选一校验，以及 device flow readiness 链路模拟。所有行为都只用于设计评审：不调用后端、不写服务端状态、不签发真实凭据；为模拟“子配置页保存后返回”和凭据链 readiness，demo 可使用当前浏览器标签页的 sessionStorage 临时传递表单状态，但这不是生产持久化设计，秘密输入也不会被保存或回显。
 
 ## 5. 与低保真基线的保持关系
 
 继续保留：默认 Agent 审批模式；审批/人工模式分离；授权码一次性、短寿命；discovery 严格 `127.0.0.1`；reauth 显式确认；高风险操作写审计；不显示秘密。
 
-本轮修正：模式切换必须显式且稳定；高保真页面必须完整覆盖导航和主要操作；授权模型改为按 agent/resource/capability/constraints 表达；仓库相关高风险能力按仓库/资源实例独立配置，底层安全执行机制放入高级模式和内部契约。
+本轮修正：模式切换必须显式且稳定；高保真页面必须完整覆盖导航和主要操作；授权模型改为按 agent/GitHub account/resource/capability/constraints 表达；仓库相关高风险能力按仓库/资源实例独立配置，底层安全执行机制放入高级模式和内部契约。
 
 ## 6. 待评审选择
 
@@ -179,6 +194,9 @@ Agent Settings 与 Manual Settings 分工不同：
 5. 人工模式将 Token / Grants 合并为一个导航项。
 6. Dashboard 指标卡是否足够精简，是否需要增加“最近拒绝/最近 reauth”。
 7. 本地交互原型的联动粒度是否足以表达真实交互；哪些状态仍需补成独立页面。
+8. 多 GitHub account 示例是否足够清楚：Devin 申请跨 `octo`/`acme`，Research Bot 使用 `acme/public-research`。
+9. 持久 authorization decision + 短期 token 续签的文案是否足以消除“2 小时后重新审批”的误解。
+10. broker-local 登录是否应优先采用 passkey/Windows Hello，本地密码只作为恢复/ fallback。
 
 ## 7. 非目标
 
