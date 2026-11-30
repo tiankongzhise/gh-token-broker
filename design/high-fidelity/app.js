@@ -2365,6 +2365,75 @@
     update();
   }
 
+
+  function initDemoConsole() {
+    const harnessNodes = Array.from(document.querySelectorAll('[data-demo-harness]'));
+    const style = document.createElement('style');
+    style.textContent = `
+      body{padding-bottom:46px}
+      .demo-console{position:fixed;left:0;right:0;bottom:0;z-index:9999}
+      .dc-bar{background:#1b1f27;color:#e6e9ef;display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:12px;border-top:2px solid #f0b429}
+      .dc-bar b{color:#f0b429}
+      .dc-badge{background:#f0b429;color:#1b1f27;border-radius:10px;padding:1px 8px;font-weight:600;font-size:11px}
+      .dc-toggle{margin-left:auto;background:#394052;color:#e6e9ef;border:1px solid #566078;border-radius:5px;padding:3px 10px;cursor:pointer;font-size:12px}
+      .dc-drawer{background:#232836;color:#dfe4ee;max-height:48vh;overflow:auto;padding:12px 16px;display:none;border-top:1px solid #394052}
+      .demo-console.open .dc-drawer{display:block}
+      .dc-section{margin-bottom:12px;padding:10px 12px;border:1px dashed #4a5468;border-radius:8px;background:#1e2330}
+      .dc-label{font-size:11px;color:#f0b429;margin-bottom:8px}
+      .dc-note{font-size:11px;color:#9aa3b5;margin-top:8px}
+      .dc-global{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+      .dc-reset{background:#7a2630;color:#f2d7da;border:1px solid #a04050;border-radius:5px;padding:4px 10px;cursor:pointer;font-size:12px}
+      .dc-placeholder{margin:10px 0;padding:8px 10px;border:1px dashed #b6bec9;border-radius:6px;color:#5b6472;font-size:12px;background:#f7f8fa}
+      .dc-drawer .card{margin:0}
+    `;
+    document.head.appendChild(style);
+
+    const root = document.createElement('div');
+    root.className = 'demo-console';
+    const count = harnessNodes.length;
+    root.innerHTML = `<div class="dc-bar"><b>演示控制台</b><span>此条及抽屉内控件不属于真实产品界面</span><span class="dc-badge">本页 ${count} 组演示控制</span><button class="dc-toggle" type="button">展开</button></div><div class="dc-drawer"></div>`;
+    document.body.appendChild(root);
+    const drawer = root.querySelector('.dc-drawer');
+    const toggle = root.querySelector('.dc-toggle');
+
+    const openKey = 'gtbDemoConsoleOpen';
+    const setOpen = (open) => {
+      root.classList.toggle('open', open);
+      toggle.textContent = open ? '收起' : '展开';
+      sessionStorage.setItem(openKey, open ? '1' : '0');
+    };
+    toggle.addEventListener('click', () => setOpen(!root.classList.contains('open')));
+    if (sessionStorage.getItem(openKey) === '1') setOpen(true);
+
+    harnessNodes.forEach((node) => {
+      const label = node.getAttribute('data-demo-harness') || '演示控制';
+      const section = document.createElement('div');
+      section.className = 'dc-section';
+      const head = document.createElement('div');
+      head.className = 'dc-label';
+      head.textContent = label;
+      const placeholder = document.createElement('div');
+      placeholder.className = 'dc-placeholder';
+      placeholder.textContent = '此处的演示控制已移至页面底部「演示控制台」——它不是真实产品 UI，而是对 GitHub 回调/外部事件的模拟。';
+      node.parentNode.insertBefore(placeholder, node);
+      section.appendChild(head);
+      section.appendChild(node);
+      drawer.appendChild(section);
+    });
+
+    const globalSection = document.createElement('div');
+    globalSection.className = 'dc-section';
+    globalSection.innerHTML = '<div class="dc-label">全局演示控制</div><div class="dc-global"><button class="dc-reset" type="button" data-demo-reset>清空全部 demo 状态并重置页面</button><span class="dc-note">清除 sessionStorage 中的登录态/设置状态，相当于重新开始演示。种子数据（审批申请、agent、审计事件）是静态高保真示例内容，代表真实产品里由 agent/后端产生的数据，不属于可交互演示控制。</span></div>';
+    drawer.appendChild(globalSection);
+    globalSection.querySelector('[data-demo-reset]').addEventListener('click', () => {
+      const keys = [];
+      for (let i = 0; i < sessionStorage.length; i += 1) keys.push(sessionStorage.key(i));
+      keys.forEach((k) => { if (k && k.startsWith('gtb')) sessionStorage.removeItem(k); });
+      sessionStorage.removeItem(openKey);
+      window.location.reload();
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     if (!initAuthGuard()) return;
     initLoginPage();
@@ -2384,5 +2453,6 @@
     initCapabilityBindings();
     initStatesPage();
     initHashDemoFallback();
+    initDemoConsole();
   });
 })();
