@@ -2451,6 +2451,77 @@
     });
   }
 
+
+  function initExplainCollapse() {
+    const style = document.createElement('style');
+    style.textContent = `
+      .xinfo{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid #7d8aa5;color:#5b6b8c;background:#eef2f9;font-size:11px;font-weight:700;cursor:pointer;margin:2px 0;user-select:none;font-family:inherit}
+      .xinfo:hover{background:#dce6f7}
+      .xinfo.on{background:#2f5fd0;color:#fff;border-color:#2f5fd0}
+      .xwrap{margin:8px 0}
+      .explain-hidden{display:none!important}
+    `;
+    document.head.appendChild(style);
+    // collapse all banner.info explanations + elements explicitly tagged data-explain
+    const nodes = Array.from(document.querySelectorAll('.banner.info, [data-explain]'));
+    nodes.forEach((node) => {
+      if (node.closest('.dc-drawer') || node.dataset.xdone) return;
+      node.dataset.xdone = '1';
+      const icon = document.createElement('button');
+      icon.type = 'button';
+      icon.className = 'xinfo';
+      icon.textContent = 'i';
+      icon.title = '设计说明（点击展开/收起）';
+      const wrap = document.createElement('div');
+      wrap.className = 'xwrap';
+      node.parentNode.insertBefore(wrap, node);
+      wrap.appendChild(icon);
+      wrap.appendChild(node);
+      node.classList.add('explain-hidden');
+      icon.addEventListener('click', () => {
+        const hidden = node.classList.toggle('explain-hidden');
+        icon.classList.toggle('on', !hidden);
+      });
+    });
+  }
+
+  function initOnboarding() {
+    if (!location.pathname.endsWith('dashboard.html')) return;
+    const main = document.querySelector('main.main');
+    if (!main) return;
+    let credState = {};
+    try { credState = JSON.parse(sessionStorage.getItem(CREDENTIAL_SETUP_KEY) || '{}'); } catch (_) { credState = {}; }
+    const dismissed = sessionStorage.getItem('gtbOnboardDismissed') === '1';
+    const steps = [
+      { n: 1, title: '确认本地存储', desc: '确认 SQLite 存放位置和 master key 的 WCM 凭据名称；Broker 随后自动初始化加密保护。这是一切凭据功能的前置。', href: 'settings-agent.html', done: !!credState.storageConfirmed },
+      { n: 2, title: '引导创建 GitHub App', desc: '指定目标账号后，Broker 生成 manifest，你在 GitHub 页面确认创建；秘密材料自动加密保存。每个 GitHub 账号各做一次。', href: 'settings-agent.html', done: !!credState.appRegistered },
+      { n: 3, title: '安装 App 并完成授权', desc: '在 GitHub 页面安装 App、选择仓库，并完成 device flow 授权；之后 refresh chain 持续有效，无需重复操作。', href: 'settings-agent.html', done: credState.installationState === 'completed' },
+      { n: 4, title: '生成授权码分发给 agent', desc: 'agent 首次接入时，你生成一次性短寿命授权码交给它；agent 用它注册 credential 并提交权限申请。', href: 'authorization-code.html', done: false },
+      { n: 5, title: '审批 agent 权限申请', desc: '审批形成持久授权；之后 agent 每次执行只需申请短期 token，过期自动续签，不用再打扰你。', href: 'approval-inbox.html', done: false },
+    ];
+    const doneCount = steps.filter((x) => x.done).length;
+    const card = document.createElement('div');
+    card.className = 'card emph';
+    card.style.marginTop = '16px';
+    card.innerHTML = `<div class="between"><h2>首次使用引导</h2><span class="chip ${doneCount >= 3 ? 'ok' : 'warn'}">${doneCount}/${steps.length} 已就绪</span></div><p class="muted small">按顺序完成一次即可；每步说明它做什么、为什么需要。完成后 Broker 进入“agent 申请 → 你审批 → 持续有效”的日常状态。</p>` + steps.map((st) => `<div class="row" style="align-items:center;gap:10px;padding:7px 0;border-top:1px solid #e6e9f0"><span class="chip ${st.done ? 'ok' : ''}" style="min-width:26px;text-align:center">${st.done ? '✓' : st.n}</span><div style="flex:1"><b>${st.title}</b><span class="muted small"> — ${st.desc}</span></div><a class="btn smallbtn" href="${st.href}">前往</a></div>`).join('') + '<div class="row" style="margin-top:8px"><button class="btn ghost smallbtn" type="button" data-onboard-dismiss>收起引导</button></div>';
+    card.querySelector('[data-onboard-dismiss]').addEventListener('click', () => {
+      sessionStorage.setItem('gtbOnboardDismissed', '1');
+      card.style.display = 'none';
+    });
+    if (dismissed) {
+      const link = document.createElement('div');
+      link.innerHTML = '<a href="#" style="font-size:12px" data-onboard-show>显示首次使用引导</a>';
+      link.querySelector('[data-onboard-show]').addEventListener('click', (e) => {
+        e.preventDefault();
+        sessionStorage.removeItem('gtbOnboardDismissed');
+        window.location.reload();
+      });
+      main.insertBefore(link, main.children[1] || null);
+      return;
+    }
+    main.insertBefore(card, main.children[1] || null);
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     if (!initAuthGuard()) return;
     initLoginPage();
@@ -2471,5 +2542,7 @@
     initStatesPage();
     initHashDemoFallback();
     initDemoConsole();
+    initExplainCollapse();
+    initOnboarding();
   });
 })();
