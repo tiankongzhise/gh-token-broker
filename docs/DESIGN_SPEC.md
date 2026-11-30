@@ -31,7 +31,7 @@
 
 | 页面 | 文件 | 评审重点 |
 |---|---|---|
-| Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、最近事件均可点击；登录后访问 |
+| Dashboard | [dashboard.html](../design/high-fidelity/dashboard.html) | 待审批、reauth、快速操作、本轮新增审核入口、最近事件均可点击；登录后访问 |
 | 访问授权与续期模型 | [access-model.html](../design/high-fidelity/access-model.html) | agent 注册、持久 authorization decision、短期 token 签发/续签、多 GitHub account fail-closed 模拟 |
 | 生成授权码 | [authorization-code.html](../design/high-fidelity/authorization-code.html) | 一次性/短寿命/用途限制/撤销状态 |
 | Approvals | [approval-inbox.html](../design/high-fidelity/approval-inbox.html) | 三个独立申请/agent 示例、按 application 切换详情、风险差异、agent 自述理由/必要性/边界、批准/拒绝入口 |
@@ -41,7 +41,7 @@
 | 分支黑白名单 | [branch-rules.html](../design/high-fidelity/branch-rules.html) | 单个仓库上下文中的写入/删除规则、启禁用、pattern 校验、自定义分支测试与有效结果预览 |
 | Audit | [audit-agent.html](../design/high-fidelity/audit-agent.html) | 审批视角审计、能力请求、重新授权入口、denied/token 元数据详情 |
 | 重新授权 | [reauth.html](../design/high-fidelity/reauth.html) | 显式启动 device flow，不自动续期 |
-| Settings | [settings-agent.html](../design/high-fidelity/settings-agent.html) | 低风险审批偏好、本地存储确认、Broker-guided GitHub App manifest 设置与只读安全边界 |
+| Settings | [settings-agent.html](../design/high-fidelity/settings-agent.html) | 低风险审批偏好、本地存储确认、Broker-guided GitHub App manifest 设置；未满足存储前置时点击开始按钮必须给出可见反馈 |
 
 ### 2.3 人工模式
 

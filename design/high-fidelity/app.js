@@ -1318,7 +1318,10 @@
       setChip($('[data-agent-installation]'), installLabel, state.installationState === 'completed' ? 'ok' : 'warn');
       setChip($('[data-agent-user-auth]'), state.authorizedUser ? `已授权 · ${state.authorizedUser}` : '未授权', state.authorizedUser ? 'ok' : 'warn');
       const ready = state.storageConfirmed && state.masterKeyInitialized;
-      if (startBtn) startBtn.disabled = !ready || state.installationState === 'completed';
+      if (startBtn) {
+        startBtn.disabled = false;
+        startBtn.textContent = state.installationState === 'completed' ? 'Broker 引导设置已完成' : (ready ? '开始 Broker 引导设置' : '开始 Broker 引导设置（需先确认本地存储）');
+      }
       if (panel) panel.style.display = ['waiting_github', 'registered'].includes(state.manifestState) ? 'block' : 'none';
       if (manifestCompleteBtn) manifestCompleteBtn.disabled = state.manifestState !== 'waiting_github';
       if (installCompleteBtn) installCompleteBtn.disabled = !(state.appRegistered && state.installationState === 'waiting_user');
@@ -1365,8 +1368,12 @@
     });
 
     if (startBtn) startBtn.addEventListener('click', () => {
+      if (state.installationState === 'completed') {
+        note(bootstrapMessage, '引导设置已经完成（demo）：如需变更 GitHub account/installation，应在 GitHub Apps/account authorization chains 中查看或重新授权，而不是重复创建 App。');
+        return;
+      }
       if (!(state.storageConfirmed && state.masterKeyInitialized)) {
-        note(bootstrapMessage, '不能开始：必须先确认 SQLite path/WCM target name，并让 Broker 初始化 secret store。', true);
+        note(bootstrapMessage, '不能开始：请先在右侧“本地存储确认”中确认 SQLite path/WCM target name，并允许 Broker 初始化 secret store。按钮现在保持可点击，是为了让前置条件可见而不是无反馈。', true);
         return;
       }
       state.manifestState = 'waiting_github';
